@@ -9,7 +9,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "check:design": "node --experimental-strip-types src/checks.ts"
+    "check:design": "node --experimental-strip-types src/checks.ts",
+    "check:rls": "node db/rls-test.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
