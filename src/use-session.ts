@@ -1,0 +1,196 @@
+/**
+ * A climbing session in progress.
+ *
+ * Persisted to device storage on every change. A session runs for hours in a
+ * gym, on a phone that gets locked, backgrounded and sometimes killed by the
+ * OS; losing an evening's tally to a restart would be the worst bug this
+ * screen could have, so in-memory state alone is not good enough.
+ *
+ * Tallies are kept as counts per grade, not as one row per tap. The pyramid
+ * only ever shows totals, and sending one row per tap would turn a hundred
+ * taps into a hundred inserts.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { type Discipline, formatGrade } from './grades.ts';
+
+export type Mode = 'boulder' | 'rope' | 'both';
+
+/** A single tap, kept so undo can take back exactly what was added. */
+export type Tally = { discipline: Discipline; base: string; mod: string };
+
+export type SessionState = {
+  startedAt: number;
+  venueId: string | null;
+  venueName: string | null;
+  mode: Mode;
+  /** Which rope discipline new rope taps are logged as. */
+  ropeStyle: 'lead' | 'top_rope';
+  mod: string;
+  boulderRange: [string, string];
+  ropeRange: [string, string];
+  /** key is `${discipline}|${base}|${mod}` */
+  counts: Record<string, number>;
+  /** Append-only tap history, newest last. Undo pops from here. */
+  log: Tally[];
+};
+
+const KEY = 'crux.session.active';
+
+export const tallyKey = (t: Tally) => `${t.discipline}|${t.base}|${t.mod}`;
+
+export function parseTallyKey(key: string): Tally {
+  const [discipline, base, mod = ''] = key.split('|');
+  return { discipline: discipline as Discipline, base, mod };
+}
+
+export function newSession(partial: Partial<SessionState> = {}): SessionState {
+  return {
+    startedAt: Date.now(),
+    venueId: null,
+    venueName: null,
+    mode: 'boulder',
+    ropeStyle: 'lead',
+    mod: '',
+    boulderRange: ['V1', 'V8'],
+    ropeRange: ['5.8', '5.13'],
+    counts: {},
+    log: [],
+    ...partial,
+  };
+}
+
+export function useSession() {
+  const [session, setSession] = useState<SessionState | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Writes are serialised through a ref so a burst of taps cannot interleave
+  // and write a stale snapshot last.
+  const latest = useRef<SessionState | null>(null);
+
+  const persist = useCallback(async (next: SessionState | null) => {
+    latest.current = next;
+    try {
+      if (next) await AsyncStorage.setItem(KEY, JSON.stringify(next));
+      else await AsyncStorage.removeItem(KEY);
+    } catch {
+      // Storage failing must not take the session down with it; the in-memory
+      // copy is still correct and the next write may well succeed.
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(KEY);
+        if (!cancelled && raw) {
+          const parsed = JSON.parse(raw) as SessionState;
+          latest.current = parsed;
+          setSession(parsed);
+        }
+      } catch {
+        // A corrupt blob should not wedge the screen on every launch.
+        await AsyncStorage.removeItem(KEY).catch(() => {});
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  /** Apply a change to the live session and persist the result. */
+  const mutate = useCallback((fn: (s: SessionState) => SessionState) => {
+    setSession(current => {
+      const base = latest.current ?? current;
+      if (!base) return current;
+      const next = fn(base);
+      void persist(next);
+      return next;
+    });
+  }, [persist]);
+
+  const start = useCallback((partial: Partial<SessionState> = {}) => {
+    const next = newSession(partial);
+    void persist(next);
+    setSession(next);
+    return next;
+  }, [persist]);
+
+  const end = useCallback(() => {
+    const finished = latest.current;
+    void persist(null);
+    setSession(null);
+    return finished;
+  }, [persist]);
+
+  const add = useCallback((discipline: Discipline, base: string) => {
+    mutate(s => {
+      const tally: Tally = { discipline, base, mod: s.mod };
+      const key = tallyKey(tally);
+      return {
+        ...s,
+        counts: { ...s.counts, [key]: (s.counts[key] ?? 0) + 1 },
+        log: [...s.log, tally],
+      };
+    });
+  }, [mutate]);
+
+  const undo = useCallback(() => {
+    mutate(s => {
+      if (s.log.length === 0) return s;
+      const last = s.log[s.log.length - 1];
+      const key = tallyKey(last);
+      const nextCount = Math.max(0, (s.counts[key] ?? 0) - 1);
+      const counts = { ...s.counts };
+      if (nextCount === 0) delete counts[key];
+      else counts[key] = nextCount;
+      return { ...s, counts, log: s.log.slice(0, -1) };
+    });
+  }, [mutate]);
+
+  const set = useCallback((patch: Partial<SessionState>) => {
+    mutate(s => ({ ...s, ...patch }));
+  }, [mutate]);
+
+  return { session, loading, start, end, add, undo, set, mutate };
+}
+
+/**
+ * Turn the tallies into rows for the `climbs` table.
+ *
+ * One row per distinct grade with its count, matching the schema's
+ * detailed=false tally shape, so the pyramid and the year total are read from
+ * the same rows and cannot disagree.
+ */
+export function tallyRows(session: SessionState, userId: string, sessionId: string) {
+  return Object.entries(session.counts)
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => {
+      const { discipline, base, mod } = parseTallyKey(key);
+      return {
+        user_id: userId,
+        session_id: sessionId,
+        discipline,
+        grade_base: base,
+        grade_mod: mod === '' ? null : mod,
+        count,
+        detailed: false,
+        sent: true,
+      };
+    });
+}
+
+export const totalClimbs = (s: SessionState) =>
+  Object.values(s.counts).reduce((a, b) => a + b, 0);
+
+export const formatElapsed = (ms: number) => {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+};
+
+export const describeTally = (t: Tally) => formatGrade(t.base, t.mod);

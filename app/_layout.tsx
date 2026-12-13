@@ -9,6 +9,7 @@ import 'react-native-reanimated';
 import { C } from '@/constants/climbing';
 import { ClimbsProvider } from '@/hooks/use-climbs';
 import { CurrentUserProvider, useCurrentUser } from '@/hooks/use-current-user';
+import { ThemeProvider as CruxThemeProvider } from '@/src/theme-context';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -21,8 +22,11 @@ function AuthGate() {
 
   useEffect(() => {
     if (!loaded) return;
-    const onOnboarding = (segments[0] as string) === 'onboarding';
-    if (!user && !onOnboarding) {
+    const first = segments[0] as string;
+    const onOnboarding = first === 'onboarding';
+    // v2 screens are exempt: they use Neon Auth, not the old Supabase user.
+    const isV2 = first === 'session';
+    if (!user && !onOnboarding && !isV2) {
       router.replace('/onboarding' as never);
     } else if (user && onOnboarding) {
       router.replace('/(tabs)');
@@ -48,6 +52,7 @@ function AuthGate() {
         options={{ presentation: 'modal', headerShown: false, animation: 'fade' }}
       />
       <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+      <Stack.Screen name="session" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -55,6 +60,7 @@ function AuthGate() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
+      <CruxThemeProvider>
       <CurrentUserProvider>
         <ClimbsProvider>
           <ThemeProvider value={DarkTheme}>
@@ -63,6 +69,7 @@ export default function RootLayout() {
           </ThemeProvider>
         </ClimbsProvider>
       </CurrentUserProvider>
+      </CruxThemeProvider>
     </SafeAreaProvider>
   );
 }
