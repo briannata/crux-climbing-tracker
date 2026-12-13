@@ -66,6 +66,32 @@ try {
       break;
     }
   }
+  // Enabling the Data API set default privileges so EVERY future table owned
+  // by neondb_owner is granted to `authenticated` automatically. A table
+  // created without RLS is therefore readable and writable by anyone who
+  // signs up, immediately and silently. This audit makes that impossible to
+  // ship by accident.
+  const audit = await client.query(`
+    select c.relname,
+           c.relrowsecurity as rls,
+           (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+    order by c.relname
+  `);
+
+  const exposed = audit.rows.filter(r => !r.rls || r.policies === 0);
+  if (exposed.length > 0) {
+    console.error('\nEXPOSED TABLES — every signed-up user can reach these:');
+    for (const r of exposed) {
+      console.error(`  ${r.relname}: rls=${r.rls ? 'on' : 'OFF'} policies=${r.policies}`);
+    }
+    console.error('Add RLS and policies in the same migration that creates a table.');
+    process.exitCode = 1;
+  } else {
+    console.log(`rls audit: ${audit.rows.length} tables, all with RLS and at least one policy`);
+  }
 } catch (err) {
   console.error(`could not connect to ${host}: ${err.message}`);
   process.exitCode = 1;
