@@ -9,7 +9,7 @@ import { ThemeProvider, useTheme } from '@/src/theme-context';
 import { AuthProvider, useAuth } from '@/src/auth-context';
 
 export const unstable_settings = {
-  anchor: 'session',
+  anchor: '(tabs)',
 };
 
 /** Reachable without being signed in. */
@@ -33,8 +33,8 @@ function Gate() {
       router.replace('/sign-in');
     } else if (status === 'needs-username' && first !== 'claim-username') {
       router.replace('/claim-username');
-    } else if (status === 'ready' && (ONBOARDING.has(first) || first === '')) {
-      router.replace('/session');
+    } else if (status === 'ready' && ONBOARDING.has(first)) {
+      router.replace('/');
     }
   }, [status, first, router]);
 
@@ -48,6 +48,7 @@ function Gate() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="(tabs)" />
       <Stack.Screen name="session" />
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="claim-username" />
