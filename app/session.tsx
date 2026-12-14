@@ -8,15 +8,17 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, type ViewStyle, type TextStyle,
+  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator,
+  type ViewStyle, type TextStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 
 import { useTheme } from '../src/theme-context.tsx';
+import { useAuth } from '../src/auth-context.tsx';
 import {
-  useSession, totalClimbs, formatElapsed, tallyKey, type Mode,
+  useSession, totalClimbs, formatElapsed, tallyRows, newSession, type Mode,
 } from '../src/use-session.ts';
 import {
   visibleScale, hiddenScale, rangeIncluding, modifiersFor, modifierLabel,
@@ -25,19 +27,27 @@ import {
 
 const MONO = 'monospace';
 
+/** Stand-in before the first tap. Stable so it does not churn renders. */
+const blank = newSession();
+
 export default function SessionScreen() {
   const router = useRouter();
   const { theme, ramp } = useTheme();
   const { session, loading, start, end, add, undo, set } = useSession();
+  const { user, api } = useAuth();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [picker, setPicker] = useState<'boulder' | 'rope' | null>(null);
   const [now, setNow] = useState(Date.now());
 
-  // The clock only needs to be right to the second it shows.
+  // The clock only needs to be right to the second it shows, and only
+  // ticks while a session is running.
+  const ticking = session?.startedAt != null;
   useEffect(() => {
-    if (!session) return;
+    if (!ticking) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [session]);
+  }, [ticking]);
 
   const s = StyleSheet.create(styles(theme));
 
@@ -45,41 +55,86 @@ export default function SessionScreen() {
     return <SafeAreaView style={s.screen}><Text style={s.muted}>Loading…</Text></SafeAreaView>;
   }
 
-  if (!session) {
-    return (
-      <SafeAreaView style={s.screen}>
-        <View style={s.empty}>
-          <Text style={s.emptyTitle}>No session running</Text>
-          <Text style={s.emptyBody}>
-            Start one when you get to the wall, then tap a grade each time you climb it.
-          </Text>
-          <Pressable style={s.primary} onPress={() => start()} accessibilityRole="button">
-            <Text style={s.primaryLabel}>Start a session</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  const total = totalClimbs(session);
-  const mods = modifiersFor(session.mode === 'rope' ? session.ropeStyle : 'boulder');
+  // Before the first tap there is no stored tally yet. Render against a
+  // blank one so the pyramid is usable immediately; tapping creates the
+  // real thing.
+  const view = session ?? blank;
+  const total = totalClimbs(view);
+  const running = view.startedAt !== null;
+  const mods = modifiersFor(view.mode === 'rope' ? view.ropeStyle : 'boulder');
 
   const groups: { key: 'boulder' | 'rope'; title: string; discipline: Discipline }[] = [];
-  if (session.mode === 'boulder' || session.mode === 'both') {
+  if (view.mode === 'boulder' || view.mode === 'both') {
     groups.push({ key: 'boulder', title: 'Boulder', discipline: 'boulder' });
   }
-  if (session.mode === 'rope' || session.mode === 'both') {
-    groups.push({ key: 'rope', title: 'Sport', discipline: session.ropeStyle });
+  if (view.mode === 'rope' || view.mode === 'both') {
+    groups.push({ key: 'rope', title: 'Sport', discipline: view.ropeStyle });
   }
+
+  /**
+   * Write the session up and only then clear it. If the save fails the
+   * tally stays exactly where it was, because throwing away an evening's
+   * climbs to a flaky connection is not an acceptable failure mode.
+   */
+  const saveAll = async () => {
+    if (!session || saving) return;
+    setSaveError(null);
+
+    if (total === 0) { end(); return; }
+    if (!user) { setSaveError('Sign in to save these climbs.'); return; }
+
+    setSaving(true);
+    try {
+      // A session row only exists when one was actually started. Climbs
+      // logged outside a session keep a null session_id rather than being
+      // wrapped in an invented one, so the history stays honest.
+      let sessionId: string | null = null;
+      if (view.startedAt !== null) {
+        const [row] = await api.insert<{ id: string }>('sessions', {
+          user_id: user.id,
+          venue_id: view.venueId,
+          mode: view.mode,
+          started_at: new Date(view.startedAt).toISOString(),
+          ended_at: new Date().toISOString(),
+        });
+        sessionId = row.id;
+      }
+      const rows = tallyRows(session, user.id, sessionId);
+      if (rows.length) await api.insert('climbs', rows);
+      end();
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? `Could not save: ${err.message} Your climbs are still here.`
+          : 'Could not save. Your climbs are still here.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
-      {/* Elapsed time and running total, the two things worth a glance. */}
+      {/* A clock while a session runs; otherwise an invitation to start one.
+          Logging works either way. */}
       <View style={s.header}>
-        <View>
-          <Text style={s.clock}>{formatElapsed(now - session.startedAt)}</Text>
-          <Text style={s.caption}>{session.venueName ?? 'No gym set'}</Text>
-        </View>
+        {running ? (
+          <View>
+            <Text style={s.clock}>{formatElapsed(now - (view.startedAt ?? now))}</Text>
+            <Text style={s.caption}>{view.venueName ?? 'No gym set'}</Text>
+          </View>
+        ) : (
+          <View style={{ gap: 7 }}>
+            <Text style={s.caption}>Not in a session</Text>
+            <Pressable
+              onPress={() => start()}
+              accessibilityRole="button"
+              style={s.startPill}
+            >
+              <Text style={s.startPillLabel}>Start a session</Text>
+            </Pressable>
+          </View>
+        )}
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={[s.clock, { color: theme.accent }]}>{total}</Text>
           <Text style={s.caption}>climbs</Text>
@@ -92,7 +147,7 @@ export default function SessionScreen() {
           ['rope', 'Sport'],
           ['both', 'Both'],
         ] as [Mode, string][]).map(([key, label]) => {
-          const on = session.mode === key;
+          const on = view.mode === key;
           return (
             <Pressable
               key={key}
@@ -111,7 +166,7 @@ export default function SessionScreen() {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 13, paddingBottom: 8 }}>
         {groups.map(group => {
-          const range = group.key === 'boulder' ? session.boulderRange : session.ropeRange;
+          const range = group.key === 'boulder' ? view.boulderRange : view.ropeRange;
           const visible = visibleScale(group.discipline, range);
           const hidden = hiddenScale(group.discipline, range);
           const colours = ramp(Math.max(visible.length, 2));
@@ -119,7 +174,7 @@ export default function SessionScreen() {
           // A bar's length is relative to the busiest grade, with a floor so
           // a single climb does not fill the row.
           const totals = visible.map(base =>
-            Object.entries(session.counts).reduce((sum, [key, n]) => {
+            Object.entries(view.counts).reduce((sum, [key, n]) => {
               const [d, b] = key.split('|');
               return d === group.discipline && b === base ? sum + n : sum;
             }, 0));
@@ -132,7 +187,7 @@ export default function SessionScreen() {
                 {group.key === 'rope' && (
                   <View style={s.styleToggle}>
                     {(['lead', 'top_rope'] as const).map(style => {
-                      const on = session.ropeStyle === style;
+                      const on = view.ropeStyle === style;
                       return (
                         <Pressable
                           key={style}
@@ -162,7 +217,7 @@ export default function SessionScreen() {
                       add(group.discipline, base);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Log ${base}${session.mod}. ${count} so far.`}
+                    accessibilityLabel={`Log ${base}${view.mod}. ${count} so far.`}
                     style={s.bar}
                   >
                     <Text style={[s.barLabel, { color: count ? theme.text : theme.muted }]}>
@@ -227,7 +282,7 @@ export default function SessionScreen() {
         <Text style={s.groupTitle}>Modifiers</Text>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {mods.map(m => {
-            const on = session.mod === m;
+            const on = view.mod === m;
             return (
               <Pressable
                 key={m || 'none'}
@@ -251,14 +306,14 @@ export default function SessionScreen() {
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable
           onPress={undo}
-          disabled={session.log.length === 0}
+          disabled={view.log.length === 0}
           accessibilityRole="button"
-          style={[s.secondary, session.log.length === 0 && { opacity: 0.4 }]}
+          style={[s.secondary, view.log.length === 0 && { opacity: 0.4 }]}
         >
           <Text style={s.secondaryLabel}>Undo</Text>
         </Pressable>
         <Pressable
-          onPress={() => router.push('/log')}
+          onPress={() => router.push('/log-climb')}
           accessibilityRole="button"
           style={[s.secondary, { flex: 1, backgroundColor: theme.surface }]}
         >
@@ -266,8 +321,23 @@ export default function SessionScreen() {
         </Pressable>
       </View>
 
-      <Pressable onPress={() => end()} accessibilityRole="button" style={s.primary}>
-        <Text style={s.primaryLabel}>End session</Text>
+      {saveError && (
+        <View style={s.saveError} accessibilityLiveRegion="polite">
+          <Text style={s.saveErrorText}>{saveError}</Text>
+        </View>
+      )}
+
+      <Pressable
+        onPress={saveAll}
+        disabled={saving || (!running && total === 0)}
+        accessibilityRole="button"
+        style={[s.primary, (saving || (!running && total === 0)) && { opacity: 0.45 }]}
+      >
+        {saving
+          ? <ActivityIndicator color={theme.onAccent} />
+          : <Text style={s.primaryLabel}>
+              {running ? 'End session' : total > 0 ? 'Save climbs' : 'Nothing to save'}
+            </Text>}
       </Pressable>
     </SafeAreaView>
   );
@@ -311,6 +381,10 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   secondary: { paddingVertical: 13, paddingHorizontal: 16, borderRadius: 11, borderWidth: 1, borderColor: t.line, alignItems: 'center' } as ViewStyle,
   secondaryLabel: { color: t.text, fontSize: 13, fontWeight: '600' } as TextStyle,
 
+  startPill: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, borderWidth: 1, borderColor: t.accent } as ViewStyle,
+  startPillLabel: { color: t.accent, fontSize: 13, fontWeight: '700' } as TextStyle,
+  saveError: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 11 } as ViewStyle,
+  saveErrorText: { color: t.text, fontSize: 12, lineHeight: 17 } as TextStyle,
   empty: { flex: 1, justifyContent: 'center', gap: 12 } as ViewStyle,
   emptyTitle: { color: t.text, fontSize: 22, fontWeight: '600' } as TextStyle,
   emptyBody: { color: t.muted, fontSize: 14, lineHeight: 20, marginBottom: 8 } as TextStyle,

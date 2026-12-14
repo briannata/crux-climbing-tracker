@@ -1,21 +1,30 @@
 /**
  * Neon Auth (Managed Better Auth) client.
  *
- * Deliberately hand-rolled over fetch rather than pulling in better-auth's
- * browser client: that client assumes a same-origin server and a browser
- * cookie jar, and we are a mobile app talking to Neon's hosted auth directly.
+ * Hand-rolled over fetch rather than better-auth's browser client, which
+ * assumes a same-origin server; we are an app talking to Neon's hosted auth
+ * across origins.
  *
- * Two things this has to get right, both learned by probing the live server:
+ * Three things this has to get right, all learned by probing the live server:
  *
  *  1. Better Auth rejects any request without an Origin header
- *     (MISSING_ORIGIN). The project has allow_localhost on, so we send a
- *     localhost origin. If `trusted_origins` is ever locked down, this is the
- *     value that has to be on the list.
+ *     (MISSING_ORIGIN). allow_localhost covers the dev origin; a packaged
+ *     build will need its origin in `trusted_origins`.
  *
- *  2. The Data API will not accept the session token. It needs a JWT with a
- *     `sub` claim, minted at /token, and that endpoint authenticates with the
- *     session cookie. So we hold the cookie and exchange it for a short-lived
- *     JWT, rather than storing a JWT and hoping it lasts.
+ *  2. Sessions are cookies, and the cookie is signed, so the `token` in the
+ *     sign-up response is NOT the cookie value — replaying it, or sending it
+ *     as a bearer, both come back 401 (the bearer plugin is not enabled).
+ *     The only workable approach is `credentials: 'include'` and letting the
+ *     platform's cookie jar hold it. Reading Set-Cookie by hand works in
+ *     Node and silently captures nothing in a browser, where that header is
+ *     withheld from JavaScript. The server sends
+ *     access-control-allow-credentials: true, so this is the intended path.
+ *
+ *  3. The Data API will not take the session cookie. It needs a JWT with a
+ *     `sub` claim, minted at /token, which authenticates with that cookie.
+ *
+ * Because the cookie jar is the platform's, `signedIn` is only a hint for
+ * startup. The server is always the authority.
  */
 
 export type Storage = {
@@ -33,9 +42,9 @@ export type AuthConfig = {
   fetch?: typeof fetch;
 };
 
-const COOKIE_KEY = 'crux.auth.cookie';
+const HINT_KEY = 'crux.auth.signedin';
 
-/** Refresh a little early: a token that expires mid-flight reads as a bug. */
+/** Refresh early: a token that expires mid-flight reads as a bug. */
 const EXPIRY_SKEW_MS = 60_000;
 
 export class AuthError extends Error {
@@ -49,8 +58,7 @@ export class AuthError extends Error {
   }
 }
 
-/** Decode a JWT payload without verifying. Only used to read `exp` for
- *  caching; the server verifies properly, so this never gates access. */
+/** Read `exp` without verifying. Only used for caching, never for access. */
 function readExpiry(jwt: string): number | null {
   try {
     const part = jwt.split('.')[1];
@@ -69,43 +77,34 @@ export function createAuth(config: AuthConfig) {
   const origin = config.origin ?? 'http://localhost:8081';
   const base = config.baseUrl.replace(/\/$/, '');
 
-  let cookie: string | null = null;
-  let loaded = false;
   let jwt: string | null = null;
   let jwtExpiry = 0;
   let inFlight: Promise<string | null> | null = null;
 
-  async function cookieValue(): Promise<string | null> {
-    if (!loaded) {
-      cookie = await config.storage.getItem(COOKIE_KEY);
-      loaded = true;
-    }
-    return cookie;
-  }
-
-  async function setCookie(value: string | null) {
-    cookie = value;
-    loaded = true;
+  const setHint = async (value: boolean) => {
     jwt = null;
     jwtExpiry = 0;
-    if (value) await config.storage.setItem(COOKIE_KEY, value);
-    else await config.storage.removeItem(COOKIE_KEY);
-  }
+    try {
+      if (value) await config.storage.setItem(HINT_KEY, '1');
+      else await config.storage.removeItem(HINT_KEY);
+    } catch {
+      // The hint is an optimisation; losing it costs one network call.
+    }
+  };
 
-  async function call(path: string, init: RequestInit = {}, withCookie = false) {
-    // Only declare JSON when there is actually a body: Better Auth rejects
-    // an empty body sent with a JSON content-type, which is how sign-out,
-    // a POST with nothing to send, is shaped.
+  async function call(path: string, init: RequestInit = {}) {
     const headers: Record<string, string> = {
       origin,
+      // Only declare JSON when there is a body: Better Auth rejects an empty
+      // body sent with a JSON content-type, which is how sign-out is shaped.
       ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(init.headers as Record<string, string> | undefined),
     };
-    if (withCookie) {
-      const c = await cookieValue();
-      if (c) headers.cookie = c;
-    }
-    const res = await doFetch(`${base}${path}`, { ...init, headers });
+    const res = await doFetch(`${base}${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
     let body: any = null;
     try { body = await res.json(); } catch {}
     if (!res.ok) {
@@ -115,79 +114,69 @@ export function createAuth(config: AuthConfig) {
         res.status,
       );
     }
-    return { res, body };
-  }
-
-  async function capture(res: Response) {
-    const raw = res.headers.get('set-cookie');
-    if (raw) await setCookie(raw.split(';')[0]);
+    return body;
   }
 
   return {
     async signUp(email: string, password: string, name: string): Promise<AuthUser> {
-      const { res, body } = await call('/sign-up/email', {
+      const body = await call('/sign-up/email', {
         method: 'POST',
         body: JSON.stringify({ email, password, name }),
       });
-      await capture(res);
+      await setHint(true);
       return body.user;
     },
 
     async signIn(email: string, password: string): Promise<AuthUser> {
-      const { res, body } = await call('/sign-in/email', {
+      const body = await call('/sign-in/email', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      await capture(res);
+      await setHint(true);
       return body.user;
     },
 
     async signOut(): Promise<void> {
       try {
-        await call('/sign-out', { method: 'POST' }, true);
+        await call('/sign-out', { method: 'POST' });
       } finally {
-        // Drop the local session even if the server call fails, so a user
-        // who taps sign out on a bad connection is not left signed in.
-        await setCookie(null);
+        // Drop local state even if the call fails, so a user who taps sign
+        // out on a bad connection is not left looking signed in.
+        await setHint(false);
       }
     },
 
     async currentUser(): Promise<AuthUser | null> {
-      if (!(await cookieValue())) return null;
       try {
-        const { body } = await call('/get-session', {}, true);
-        return body?.user ?? null;
+        const body = await call('/get-session');
+        const user = body?.user ?? null;
+        await setHint(!!user);
+        return user;
       } catch (err) {
-        if (err instanceof AuthError && err.status === 401) {
-          await setCookie(null);
-        }
+        if (err instanceof AuthError && err.status === 401) await setHint(false);
         return null;
       }
     },
 
     /** A JWT for the Data API, cached until just before it expires.
-     *  Concurrent callers share one request rather than racing. */
+     *  Concurrent callers share one request rather than stampeding. */
     async getToken(): Promise<string | null> {
       if (jwt && Date.now() < jwtExpiry - EXPIRY_SKEW_MS) return jwt;
       if (inFlight) return inFlight;
 
-      // The whole body must sit inside the try: an early return that
-      // skipped the finally would leave inFlight holding a resolved promise
-      // of null forever, so every later call short-circuits to null. That
-      // is exactly the app's startup order - check for a token, find none,
-      // then sign in - and it would never recover without a restart.
+      // The whole body sits inside the try: an early return that skipped the
+      // finally would leave inFlight holding a resolved null forever, so
+      // every later call short-circuits. That is exactly the app's startup
+      // order - look for a token, find none, then sign in.
       inFlight = (async () => {
         try {
-          if (!(await cookieValue())) return null;
-          const { body } = await call('/token', {}, true);
+          const body = await call('/token');
           if (!body?.token) return null;
           jwt = body.token;
           jwtExpiry = readExpiry(body.token) ?? Date.now() + 5 * 60_000;
           return jwt;
         } catch (err) {
-          if (err instanceof AuthError && err.status === 401) {
-            await setCookie(null);
-          }
+          if (err instanceof AuthError && err.status === 401) await setHint(false);
           return null;
         } finally {
           inFlight = null;
@@ -197,8 +186,13 @@ export function createAuth(config: AuthConfig) {
       return inFlight;
     },
 
-    async isSignedIn(): Promise<boolean> {
-      return (await cookieValue()) !== null;
+    /** A fast hint for startup only. Never trust it for access decisions. */
+    async probablySignedIn(): Promise<boolean> {
+      try {
+        return (await config.storage.getItem(HINT_KEY)) === '1';
+      } catch {
+        return false;
+      }
     },
   };
 }

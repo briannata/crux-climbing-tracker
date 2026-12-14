@@ -20,7 +20,10 @@ export type Mode = 'boulder' | 'rope' | 'both';
 export type Tally = { discipline: Discipline; base: string; mod: string };
 
 export type SessionState = {
-  startedAt: number;
+  /** When a timed session was started. null means the climber is just
+   *  logging - the pyramid works without a session, and these climbs save
+   *  with no session_id rather than being forced into an invented one. */
+  startedAt: number | null;
   venueId: string | null;
   venueName: string | null;
   mode: Mode;
@@ -46,7 +49,7 @@ export function parseTallyKey(key: string): Tally {
 
 export function newSession(partial: Partial<SessionState> = {}): SessionState {
   return {
-    startedAt: Date.now(),
+    startedAt: null,
     venueId: null,
     venueName: null,
     mode: 'boulder',
@@ -110,8 +113,9 @@ export function useSession() {
     });
   }, [persist]);
 
+  /** Begin a timed session, keeping anything already tallied. */
   const start = useCallback((partial: Partial<SessionState> = {}) => {
-    const next = newSession(partial);
+    const next = { ...(latest.current ?? newSession()), startedAt: Date.now(), ...partial };
     void persist(next);
     setSession(next);
     return next;
@@ -125,6 +129,13 @@ export function useSession() {
   }, [persist]);
 
   const add = useCallback((discipline: Discipline, base: string) => {
+    // Logging works with no session running, so the first tap creates the
+    // tally rather than being dropped on the floor.
+    if (!latest.current) {
+      const fresh = newSession();
+      latest.current = fresh;
+      setSession(fresh);
+    }
     mutate(s => {
       const tally: Tally = { discipline, base, mod: s.mod };
       const key = tallyKey(tally);
@@ -150,6 +161,13 @@ export function useSession() {
   }, [mutate]);
 
   const set = useCallback((patch: Partial<SessionState>) => {
+    // Changing mode or range before the first tap must stick, so this
+    // creates the tally too rather than silently doing nothing.
+    if (!latest.current) {
+      const fresh = newSession();
+      latest.current = fresh;
+      setSession(fresh);
+    }
     mutate(s => ({ ...s, ...patch }));
   }, [mutate]);
 
@@ -163,7 +181,7 @@ export function useSession() {
  * detailed=false tally shape, so the pyramid and the year total are read from
  * the same rows and cannot disagree.
  */
-export function tallyRows(session: SessionState, userId: string, sessionId: string) {
+export function tallyRows(session: SessionState, userId: string, sessionId: string | null) {
   return Object.entries(session.counts)
     .filter(([, count]) => count > 0)
     .map(([key, count]) => {
