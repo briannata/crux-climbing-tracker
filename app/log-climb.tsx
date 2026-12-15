@@ -6,6 +6,11 @@
  * problem. Both write to `climbs`; this one sets detailed = true, which is
  * what the schema's tally_has_no_detail constraint keys off.
  *
+ * It has two modes. A new climb writes a `climbs` row. "Add to a project"
+ * writes a `climb_visits` row against a climb you already have, which is how
+ * one boulder accumulates six attempts on a Tuesday and the send a fortnight
+ * later without pretending to be two separate climbs.
+ *
  * Photos and videos are not here yet. Uploads need short-lived presigned
  * URLs from a server-side function that does not exist, and a picker that
  * cannot finish the job would be worse than no picker at all.
@@ -38,7 +43,38 @@ const HOLDS = [
   ['pink', '#ec4899'], ['black', '#1f2937'],
 ] as const;
 
-const TAGS = ['slab', 'overhung', 'roof', 'crimp', 'sloper', 'dyno', 'heel hook', 'techy'];
+const TAGS = ['slab', 'overhang', 'roof', 'crimp', 'sloper', 'dyno', 'heel hook'];
+
+type Project = {
+  id: string;
+  discipline: Discipline;
+  grade_base: string;
+  grade_mod: string | null;
+  route_name: string | null;
+  attempts: number | null;
+  session_count: number | null;
+};
+
+type Visit = {
+  id: string;
+  visited_on: string;
+  attempts: number | null;
+  sent: boolean;
+  notes: string | null;
+};
+
+/**
+ * Today in the local timezone. Deliberately not toISOString().slice(0, 10),
+ * which is UTC and would file a Tuesday evening session in the Americas
+ * under Wednesday.
+ */
+function today(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function LogClimbScreen() {
   const router = useRouter();
@@ -59,8 +95,20 @@ export default function LogClimbScreen() {
   const [starred, setStarred] = useState(false);
 
   const [recentSetters, setRecentSetters] = useState<string[]>([]);
+  // Projects: a climb you have not sent yet, which you come back to.
+  const [mode, setMode] = useState<'new' | 'project'>('new');
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [visits, setVisits] = useState<Visit[] | null>(null);
+  const [visitDate, setVisitDate] = useState(today());
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const toInt = (v: string) => {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
 
   const s = StyleSheet.create(styles(theme));
   const scale = scaleFor(discipline);
@@ -93,6 +141,81 @@ export default function LogClimbScreen() {
     return () => { cancelled = true; };
   }, [user, api]);
 
+  // Your open projects: detailed climbs you have logged but not yet sent.
+  useEffect(() => {
+    if (!user || mode !== 'project' || projects !== null) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await api.select<Project>('climbs', {
+          select: 'id,discipline,grade_base,grade_mod,route_name,attempts,session_count',
+          where: { user_id: `eq.${user.id}`, detailed: 'eq.true', sent: 'eq.false' },
+          order: 'updated_at.desc',
+          limit: 40,
+        });
+        if (!cancelled) setProjects(rows);
+      } catch (err) {
+        if (!cancelled) {
+          setProjects([]);
+          setError(err instanceof Error ? err.message : 'Could not load your projects.');
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user, api, mode, projects]);
+
+  // The history of the selected project, so you can see what you already did.
+  useEffect(() => {
+    if (!project) { setVisits(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await api.select<Visit>('climb_visits', {
+          select: 'id,visited_on,attempts,sent,notes',
+          where: { climb_id: `eq.${project.id}` },
+          order: 'visited_on.desc',
+          limit: 30,
+        });
+        if (!cancelled) setVisits(rows);
+      } catch {
+        // An unreadable history is not a reason to block adding to it.
+        if (!cancelled) setVisits([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [project, api]);
+
+  /**
+   * Add one more day's work to an existing project.
+   *
+   * Unlike the new-climb path this failing is fatal and must be said: the
+   * visit IS the whole operation, so swallowing the error would show a
+   * success that never happened.
+   */
+  const addVisit = async () => {
+    if (saving || !project) return;
+    setError(null);
+    if (!user) { setError('Sign in to add to this project.'); return; }
+    if (!DATE_SHAPE.test(visitDate)) { setError('Date needs to look like 2026-12-14.'); return; }
+
+    setSaving(true);
+    try {
+      await api.insert('climb_visits', {
+        climb_id: project.id,
+        user_id: user.id,
+        visited_on: visitDate,
+        attempts: toInt(attempts),
+        sent,
+        notes: notes.trim() || null,
+      });
+      router.back();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add this session.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const pickDiscipline = (d: Discipline) => {
     setDiscipline(d);
     setMod('');
@@ -106,14 +229,9 @@ export default function LogClimbScreen() {
     setError(null);
     if (!user) { setError('Sign in to save this climb.'); return; }
 
-    const toInt = (v: string) => {
-      const n = parseInt(v, 10);
-      return Number.isFinite(n) && n > 0 ? n : null;
-    };
-
     setSaving(true);
     try {
-      await api.insert('climbs', {
+      const [row] = await api.insert<{ id: string }>('climbs', {
         user_id: user.id,
         discipline,
         grade_base: base,
@@ -130,6 +248,27 @@ export default function LogClimbScreen() {
         session_count: toInt(sessionCount),
         notes: notes.trim() || null,
       });
+
+      // Open the climb's history with its first visit, so that coming back
+      // to it later is just another row rather than a recount of the totals.
+      // Best effort on purpose: the climb is already saved with its own
+      // attempt and session counts, and the totals trigger leaves those
+      // alone while a climb has no visits. Failing here costs the per-day
+      // breakdown, not the climb.
+      if (row?.id) {
+        try {
+          await api.insert('climb_visits', {
+            climb_id: row.id,
+            user_id: user.id,
+            visited_on: today(),
+            attempts: toInt(attempts),
+            sent,
+            notes: notes.trim() || null,
+          });
+        } catch (err) {
+          console.warn('climb saved, but its first visit was not recorded:', err);
+        }
+      }
       router.back();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save this climb.');
@@ -158,7 +297,151 @@ export default function LogClimbScreen() {
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
-          <Section theme={theme} label="Discipline">
+          <View style={s.segmented}>
+            {([['new', 'New climb'], ['project', 'Add to a project']] as const).map(([key, label]) => {
+              const on = mode === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => { setMode(key); setError(null); }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  style={[s.segment, on && { backgroundColor: theme.accent }]}
+                >
+                  <Text style={[s.segmentLabel, pillText(on)]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {mode === 'project' ? (
+            <>
+              {!project && (
+                <Section theme={theme} label="Your projects">
+                  {projects === null ? (
+                    <ActivityIndicator color={theme.accent} />
+                  ) : projects.length === 0 ? (
+                    <Text style={s.empty}>
+                      Nothing open. A climb becomes a project when you log it as an
+                      attempt rather than a send.
+                    </Text>
+                  ) : (
+                    <View style={{ gap: 7 }}>
+                      {projects.map(p => (
+                        <Pressable
+                          key={p.id}
+                          onPress={() => { setProject(p); setSent(false); setAttempts(''); setNotes(''); }}
+                          accessibilityRole="button"
+                          style={s.projectRow}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.projectName}>
+                              {p.route_name || 'Unnamed'}
+                            </Text>
+                            <Text style={s.projectMeta}>
+                              {[
+                                p.attempts ? `${p.attempts} attempt${p.attempts === 1 ? '' : 's'}` : null,
+                                p.session_count ? `${p.session_count} session${p.session_count === 1 ? '' : 's'}` : null,
+                              ].filter(Boolean).join(' · ') || 'No sessions logged yet'}
+                            </Text>
+                          </View>
+                          <Text style={s.projectGrade}>{formatGrade(p.grade_base, p.grade_mod)}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  )}
+                </Section>
+              )}
+
+              {project && (
+                <>
+                  <Section theme={theme} label="Project" trailing={formatGrade(project.grade_base, project.grade_mod)}>
+                    <View style={s.projectRow}>
+                      <Text style={[s.projectName, { flex: 1 }]}>{project.route_name || 'Unnamed'}</Text>
+                      <Pressable onPress={() => setProject(null)} accessibilityRole="button" hitSlop={8}>
+                        <Text style={s.change}>Change</Text>
+                      </Pressable>
+                    </View>
+                  </Section>
+
+                  <Section theme={theme} label="So far">
+                    {visits === null ? (
+                      <ActivityIndicator color={theme.accent} />
+                    ) : visits.length === 0 ? (
+                      <Text style={s.empty}>No earlier sessions recorded on this one.</Text>
+                    ) : (
+                      <View style={{ gap: 5 }}>
+                        {visits.map(v => (
+                          <View key={v.id} style={s.visitRow}>
+                            <Text style={s.visitDate}>{v.visited_on}</Text>
+                            <Text style={s.visitMeta}>
+                              {v.attempts ? `${v.attempts} attempt${v.attempts === 1 ? '' : 's'}` : '—'}
+                              {v.sent ? '  ·  sent' : ''}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </Section>
+
+                  <Section theme={theme} label="Date">
+                    <TextInput
+                      value={visitDate}
+                      onChangeText={setVisitDate}
+                      placeholder="2026-12-14"
+                      placeholderTextColor={theme.muted}
+                      autoCapitalize="none"
+                      style={[s.input, { fontFamily: MONO }]}
+                      accessibilityLabel="Date of this session"
+                    />
+                  </Section>
+
+                  <Section theme={theme} label="Result">
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {([[true, 'Sent it'], [false, 'Still working']] as const).map(([val, label]) => (
+                        <Pressable
+                          key={label}
+                          onPress={() => setSent(val)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: sent === val }}
+                          style={[s.result, pill(sent === val)]}
+                        >
+                          <Text style={[s.resultLabel, pillText(sent === val)]}>{label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </Section>
+
+                  <Section theme={theme} label="Attempts today">
+                    <TextInput
+                      value={attempts}
+                      onChangeText={t => setAttempts(t.replace(/[^0-9]/g, ''))}
+                      placeholder="—"
+                      placeholderTextColor={theme.muted}
+                      keyboardType="number-pad"
+                      style={[s.input, { fontFamily: MONO }]}
+                      accessibilityLabel="Attempts today"
+                    />
+                  </Section>
+
+                  <Section theme={theme} label="Notes">
+                    <TextInput
+                      value={notes}
+                      onChangeText={setNotes}
+                      placeholder="How did it feel?"
+                      placeholderTextColor={theme.muted}
+                      multiline
+                      numberOfLines={3}
+                      style={[s.input, { minHeight: 76, textAlignVertical: 'top' }]}
+                      accessibilityLabel="Notes"
+                    />
+                  </Section>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+          <Section theme={theme} label="Type">
             <View style={s.segmented}>
               {DISCIPLINES.map(([key, label]) => {
                 const on = discipline === key;
@@ -194,7 +477,7 @@ export default function LogClimbScreen() {
                 );
               })}
             </View>
-            <View style={{ flexDirection: 'row', gap: 5, marginTop: 7 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
               {mods.map(m => {
                 const on = mod === m;
                 return (
@@ -271,7 +554,7 @@ export default function LogClimbScreen() {
             )}
           </Section>
 
-          <Section theme={theme} label="Hold colour">
+          <Section theme={theme} label="Color">
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
               {HOLDS.map(([name, hex]) => {
                 const on = hold === name;
@@ -363,6 +646,8 @@ export default function LogClimbScreen() {
               {starred ? '★  One to remember' : '☆  Star this climb'}
             </Text>
           </Pressable>
+            </>
+          )}
 
           {error && (
             <View style={s.error} accessibilityLiveRegion="polite">
@@ -371,14 +656,18 @@ export default function LogClimbScreen() {
           )}
 
           <Pressable
-            onPress={save}
-            disabled={saving}
+            onPress={mode === 'project' ? addVisit : save}
+            disabled={saving || (mode === 'project' && !project)}
             accessibilityRole="button"
-            style={[s.primary, saving && { opacity: 0.6 }]}
+            style={[s.primary, (saving || (mode === 'project' && !project)) && { opacity: 0.45 }]}
           >
             {saving
               ? <ActivityIndicator color={theme.onAccent} />
-              : <Text style={s.primaryLabel}>Save climb</Text>}
+              : <Text style={s.primaryLabel}>
+                  {mode === 'project'
+                    ? project ? 'Add this session' : 'Pick a project'
+                    : 'Save climb'}
+                </Text>}
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -424,10 +713,29 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 } as ViewStyle,
   chip: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8, borderWidth: 1 } as ViewStyle,
   chipMono: { fontFamily: MONO, fontSize: 12, fontWeight: '500' } as TextStyle,
-  modBtn: { flex: 1, minHeight: 32, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' } as ViewStyle,
+  // flexGrow rather than flex, with a floor: rope offers seven modifiers and
+  // they have to wrap onto a second line rather than squeeze to nothing.
+  modBtn: { flexGrow: 1, minWidth: 44, minHeight: 32, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' } as ViewStyle,
 
   result: { flex: 1, paddingVertical: 11, borderRadius: 9, borderWidth: 1, alignItems: 'center' } as ViewStyle,
   resultLabel: { fontSize: 13, fontWeight: '600' } as TextStyle,
+
+  projectRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: t.surface, borderWidth: 1, borderColor: t.line,
+    borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11,
+  } as ViewStyle,
+  projectName: { color: t.text, fontSize: 14, fontWeight: '600' } as TextStyle,
+  projectMeta: { color: t.muted, fontSize: 11, marginTop: 2 } as TextStyle,
+  projectGrade: { fontFamily: MONO, fontSize: 14, fontWeight: '700', color: t.accent } as TextStyle,
+  change: { color: t.accent, fontSize: 12, fontWeight: '700' } as TextStyle,
+  empty: { color: t.muted, fontSize: 13, lineHeight: 19 } as TextStyle,
+  visitRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: t.line,
+  } as ViewStyle,
+  visitDate: { fontFamily: MONO, fontSize: 12, color: t.body } as TextStyle,
+  visitMeta: { fontSize: 12, color: t.muted } as TextStyle,
 
   smallChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7, borderWidth: 1 } as ViewStyle,
   smallChipLabel: { fontSize: 11, fontWeight: '600' } as TextStyle,

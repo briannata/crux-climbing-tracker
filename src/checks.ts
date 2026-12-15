@@ -63,7 +63,14 @@ check('hidden includes VB', hiddenScale('boulder', ['V1', 'V8']).includes('VB'))
 check('bad range falls back to full scale', visibleScale('boulder', ['V9', 'V2']).length === 17);
 check('adding V11 widens upward', rangeIncluding('boulder', ['V1', 'V8'], 'V11')[1] === 'V11');
 check('adding VB widens downward', rangeIncluding('boulder', ['V1', 'V8'], 'VB')[0] === 'VB');
-check('rope modifiers are letters', modifiersFor('lead').includes('c'));
+check('rope modifiers include letters', modifiersFor('lead').includes('c'));
+check('rope modifiers include signs', modifiersFor('lead').includes('+') && modifiersFor('lead').includes('-'));
+// A rope grade written with a sign has to sort against one written with a
+// letter, or a pyramid built from a mix of the two conventions is nonsense.
+check('5.11- sorts below 5.11', gradeOrder('5.11', '-') < gradeOrder('5.11', ''));
+check('5.11+ sorts above 5.11', gradeOrder('5.11', '+') > gradeOrder('5.11', ''));
+check('5.11+ sorts below 5.12', gradeOrder('5.11', '+') < gradeOrder('5.12', ''));
+check('5.11a sorts below 5.11d', gradeOrder('5.11', 'a') < gradeOrder('5.11', 'd'));
 check('boulder modifiers are signs', modifiersFor('boulder').includes('+'));
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);

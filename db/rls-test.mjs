@@ -112,6 +112,46 @@ try {
   const bSettings = await b('GET', '/user_settings?select=user_id');
   check('B cannot read A settings', (bSettings.json || []).every(r => r.user_id === B.id));
 
+  // ─── Projects: visits, the totals trigger, and isolation ────────────────
+  // Over REST rather than SQL on purpose. A table can exist in the database
+  // and still be unreachable by the app if the Data API has not picked it up,
+  // which is exactly how a migration goes unnoticed for weeks.
+  const proj = await a('POST', '/climbs', {
+    user_id: A.id, discipline: 'boulder', grade_base: 'V7',
+    detailed: true, sent: false, route_name: 'Test Project', visibility: 'private',
+  }, 'return=representation');
+  const projId = proj.json?.[0]?.id;
+  check('a project climb can be created', !!projId, `status ${proj.status}`);
+
+  const v1 = await a('POST', '/climb_visits', {
+    climb_id: projId, user_id: A.id, visited_on: '2026-12-01', attempts: 6, sent: false,
+  }, 'return=representation');
+  check('climb_visits is reachable over the Data API', v1.status < 300, `status ${v1.status}`);
+
+  const afterOne = await a('GET', `/climbs?id=eq.${projId}&select=attempts,session_count,sent`);
+  check('totals follow the first visit',
+    afterOne.json?.[0]?.attempts === 6 && afterOne.json?.[0]?.session_count === 1 && afterOne.json?.[0]?.sent === false,
+    JSON.stringify(afterOne.json?.[0]));
+
+  await a('POST', '/climb_visits', {
+    climb_id: projId, user_id: A.id, visited_on: '2026-12-13', attempts: 2, sent: true,
+  }, 'return=representation');
+  const afterTwo = await a('GET', `/climbs?id=eq.${projId}&select=attempts,session_count,sent`);
+  check('a second visit sums attempts and marks the send',
+    afterTwo.json?.[0]?.attempts === 8 && afterTwo.json?.[0]?.session_count === 2 && afterTwo.json?.[0]?.sent === true,
+    JSON.stringify(afterTwo.json?.[0]));
+
+  const steal = await b('POST', '/climb_visits', {
+    climb_id: projId, user_id: B.id, visited_on: '2026-12-13', attempts: 1, sent: true,
+  }, 'return=representation');
+  // 401/403 specifically. A plain >=400 would let a 404 from a stale schema
+  // cache masquerade as a permission denial, which is how a security test
+  // ends up passing while testing nothing at all.
+  check('B cannot add a visit to A project', steal.status === 401 || steal.status === 403, `status ${steal.status}`);
+
+  const peek = await b('GET', `/climb_visits?climb_id=eq.${projId}&select=id`);
+  check('B cannot read A private project history', (peek.json || []).length === 0);
+
   const anon = await fetch(`${DATA}/climbs?select=id`);
   check('anonymous is refused', anon.status >= 400, `status ${anon.status}`);
 } finally {

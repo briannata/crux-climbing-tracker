@@ -30,7 +30,9 @@ export const DEFAULT_BOULDER_RANGE: [string, string] = ['V1', 'V8'];
 export const DEFAULT_ROPE_RANGE: [string, string] = ['5.8', '5.13'];
 
 export const BOULDER_MODIFIERS = ['-', '', '+'] as const;
-export const ROPE_MODIFIERS = ['a', 'b', 'c', 'd', ''] as const;
+// Rope grades are written both ways - 5.11a and 5.11+ are both ordinary -
+// so both are offered rather than forcing one house convention.
+export const ROPE_MODIFIERS = ['-', '', '+', 'a', 'b', 'c', 'd'] as const;
 
 export function scaleKindFor(discipline: Discipline): ScaleKind {
   return discipline === 'boulder' ? 'v' : 'yds';
