@@ -57,15 +57,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="feed"
-        options={{
-          title: 'Feed',
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="people-outline" size={20} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
         name="stats"
         options={{
           title: 'Stats',

@@ -7,8 +7,9 @@
  * changed by accident.
  *
  * The old handle is released rather than kept: Crux does not reserve it,
- * so somebody else may take it and inherit anything pointing at it. That
- * is stated on the screen rather than buried here.
+ * so somebody else may take it and inherit anything pointing at it. If that
+ * ever needs guarding against, it wants a table of past usernames rather
+ * than a paragraph of warning here.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -124,11 +125,6 @@ export default function ChangeUsernameScreen() {
             {hint.text}
           </Text>
 
-          <Text style={s.warning}>
-            Your old username goes back into the pool. Anyone can take it, and
-            links to it will then lead to them instead of you.
-          </Text>
-
           {error && (
             <View style={s.error} accessibilityLiveRegion="polite">
               <Text style={s.errorText}>{error}</Text>
@@ -164,7 +160,6 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   at: { color: t.muted, fontSize: 16, marginRight: 2 } as TextStyle,
   input: { flex: 1, minWidth: 0, paddingVertical: 13, fontSize: 16, color: t.text } as TextStyle,
   hint: { fontFamily: MONO, color: t.muted, fontSize: 12, marginTop: -8 } as TextStyle,
-  warning: { color: t.body, fontSize: 13, lineHeight: 19 } as TextStyle,
 
   error: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 12 } as ViewStyle,
   errorText: { color: t.text, fontSize: 13, lineHeight: 18 } as TextStyle,
