@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/src/theme-context';
 import { useClimbs } from '@/src/use-climbs';
 import {
-  summarise, pyramid, byMonth, withinLens, withinRange,
+  summarise, pyramid, byMonth, withinLens, withinRange, countSessions,
   type Lens, type Range,
 } from '@/src/stats';
 
@@ -33,7 +33,7 @@ const RANGES: [Range, string][] = [['month', 'Month'], ['year', 'Year'], ['all',
 export default function StatsScreen() {
   const router = useRouter();
   const { theme, ramp } = useTheme();
-  const { rows, error, refreshing, capped, reload } = useClimbs();
+  const { rows, sessions, error, refreshing, capped, reload } = useClimbs();
   const [lens, setLens] = useState<Lens>('all');
   const [range, setRange] = useState<Range>('month');
 
@@ -44,6 +44,10 @@ export default function StatsScreen() {
     [rows, lens, range],
   );
   const total = useMemo(() => summarise(view), [view]);
+  const sessionCount = useMemo(
+    () => countSessions(sessions, range, lens),
+    [sessions, range, lens],
+  );
   const bars = useMemo(() => pyramid(view), [view]);
   const months = useMemo(
     () => (rows ? byMonth(withinLens(rows, lens), 12) : []),
@@ -115,7 +119,7 @@ export default function StatsScreen() {
           <Stat theme={theme} label="Climbs" value={String(total.climbs)} />
           <Stat theme={theme} label="Sends" value={String(total.sends)} />
           <Stat theme={theme} label="Hardest" value={total.hardestLabel} accent />
-          <Stat theme={theme} label="Sessions" value={String(total.days)} />
+          <Stat theme={theme} label="Sessions" value={String(sessionCount)} />
           <Stat theme={theme} label="Attempts" value={String(total.attempts)} />
           <Stat theme={theme} label="Projects" value={String(total.projects)} />
         </View>

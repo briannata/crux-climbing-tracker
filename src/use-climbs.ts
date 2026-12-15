@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from './auth-context.tsx';
-import type { ClimbRow } from './stats.ts';
+import type { ClimbRow, SessionRow } from './stats.ts';
 
 /**
  * Enough for years of climbing, and a hard stop rather than a silent
@@ -25,29 +25,42 @@ const FIELDS =
 export function useClimbs() {
   const { user, api } = useAuth();
   const [rows, setRows] = useState<ClimbRow[] | null>(null);
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const generation = useRef(0);
 
   const load = useCallback(async (quiet = false) => {
-    if (!user) { setRows([]); return; }
+    if (!user) { setRows([]); setSessions([]); return; }
     const mine = ++generation.current;
     if (quiet) setRefreshing(true);
     try {
-      const data = await api.select<ClimbRow>('climbs', {
-        select: FIELDS,
-        where: { user_id: `eq.${user.id}` },
-        order: 'climbed_on.desc',
-        limit: CAP,
-      });
+      // Fetched together so the session count and the climbs it counts
+      // come from the same moment.
+      const [data, visits] = await Promise.all([
+        api.select<ClimbRow>('climbs', {
+          select: FIELDS,
+          where: { user_id: `eq.${user.id}` },
+          order: 'climbed_on.desc',
+          limit: CAP,
+        }),
+        api.select<SessionRow>('sessions', {
+          select: 'id,mode,started_at',
+          where: { user_id: `eq.${user.id}` },
+          order: 'started_at.desc',
+          limit: CAP,
+        }),
+      ]);
       // A slow response from a previous identity must not overwrite the
       // current one's data.
       if (generation.current !== mine) return;
       setRows(data);
+      setSessions(visits);
       setError(null);
     } catch (err) {
       if (generation.current !== mine) return;
       setRows([]);
+      setSessions([]);
       setError(err instanceof Error ? err.message : 'Could not load your climbs.');
     } finally {
       if (generation.current === mine) setRefreshing(false);
@@ -58,6 +71,7 @@ export function useClimbs() {
 
   return {
     rows,
+    sessions,
     error,
     refreshing,
     capped: (rows?.length ?? 0) >= CAP,

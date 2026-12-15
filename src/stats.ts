@@ -31,6 +31,16 @@ export type ClimbRow = {
   starred: boolean;
 };
 
+/**
+ * A session is one trip to the wall. Climbs logged outside a session have
+ * no row here, so this counts times you went out, not times you logged.
+ */
+export type SessionRow = {
+  id: string;
+  mode: string;
+  started_at: string;
+};
+
 export type Range = 'month' | 'year' | 'all';
 // 'rope' covers top rope and lead together: they share the YDS scale, and
 // nobody thinks of their rope pyramid as two separate pyramids.
@@ -69,6 +79,27 @@ export function withinLens(rows: ClimbRow[], lens: Lens): ClimbRow[] {
 export function withinRange(rows: ClimbRow[], range: Range, now = new Date()): ClimbRow[] {
   const from = rangeStart(range, now);
   return from === null ? rows : rows.filter(r => r.climbed_on >= from);
+}
+
+/**
+ * How many sessions fall in the range, as the lens sees them.
+ *
+ * `started_at` is a timestamp rather than a plain day, so it has to be
+ * parsed — but into the device's local day, matching how the climbs in
+ * that session were filed.
+ *
+ * A session set to 'both' belongs to every lens: you were on the rope and
+ * on the boulders, so it counts under either.
+ */
+export function countSessions(
+  sessions: SessionRow[], range: Range, lens: Lens, now = new Date(),
+): number {
+  const from = rangeStart(range, now);
+  return sessions.filter(s => {
+    if (from !== null && isoDay(new Date(s.started_at)) < from) return false;
+    if (lens === 'all' || s.mode === 'both') return true;
+    return lens === 'boulder' ? s.mode === 'boulder' : s.mode === 'rope';
+  }).length;
 }
 
 // ─── summary ───────────────────────────────────────────────────────────────

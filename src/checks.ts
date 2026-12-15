@@ -5,7 +5,7 @@ import {
 } from './grades.ts';
 import {
   summarise, pyramid, byMonth, byDay, rangeStart, withinRange, withinLens,
-  prettyDay, monthOf, type ClimbRow,
+  prettyDay, monthOf, countSessions, type ClimbRow, type SessionRow,
 } from './stats.ts';
 
 let failures = 0;
@@ -142,6 +142,26 @@ check('monthOf slices the month', monthOf('2026-12-14') === '2026-12');
 // day either side depending on where the phone is.
 check('prettyDay names the weekday', prettyDay('2026-12-14', '2026-12-20') === 'Mon 14 Dec 2026', prettyDay('2026-12-14', '2026-12-20'));
 check('prettyDay says Today for today', prettyDay('2026-12-14', '2026-12-14') === 'Today');
+
+// ─── sessions ──────────────────────────────────────────────────────────────
+// Counted from the sessions table, not from distinct days: two trips to the
+// wall on one day are two sessions.
+const sess: SessionRow[] = [
+  { id: 's1', mode: 'boulder', started_at: new Date(2026, 11, 14, 10, 0).toISOString() },
+  { id: 's2', mode: 'rope',    started_at: new Date(2026, 11, 14, 19, 0).toISOString() },
+  { id: 's3', mode: 'both',    started_at: new Date(2026, 10, 2, 18, 0).toISOString() },
+  { id: 's4', mode: 'boulder', started_at: new Date(2025, 5, 1, 18, 0).toISOString() },
+];
+check('two sessions in one day count twice', countSessions(sess, 'month', 'all', now) === 2);
+check('the year counts the earlier months too', countSessions(sess, 'year', 'all', now) === 3);
+check('all time reaches last year', countSessions(sess, 'all', 'all', now) === 4);
+check('the boulder lens drops a rope session', countSessions(sess, 'month', 'boulder', now) === 1);
+check('the rope lens drops a boulder session', countSessions(sess, 'month', 'rope', now) === 1);
+// A session logged as 'both' was spent on the rope AND on the boulders, so
+// it belongs under either lens rather than neither.
+check('a both session counts under boulder', countSessions(sess, 'year', 'boulder', now) === 2);
+check('a both session counts under rope', countSessions(sess, 'year', 'rope', now) === 2);
+check('no sessions is zero, not a crash', countSessions([], 'all', 'all', now) === 0);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
