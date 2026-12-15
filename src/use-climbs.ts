@@ -45,7 +45,7 @@ export function useClimbs() {
           limit: CAP,
         }),
         api.select<SessionRow>('sessions', {
-          select: 'id,mode,started_at',
+          select: 'id,mode,started_at,ended_at',
           where: { user_id: `eq.${user.id}` },
           order: 'started_at.desc',
           limit: CAP,

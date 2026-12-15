@@ -1,3 +1,4 @@
+import { apeInches, formatApe, formatHeight, cmFromFeetInches } from './body.ts';
 import { buildTheme, gradeRamp, contrast, parseCoolorsUrl, DEFAULT_PALETTE } from './theme.ts';
 import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
@@ -5,7 +6,8 @@ import {
 } from './grades.ts';
 import {
   summarise, pyramid, byMonth, byDay, rangeStart, withinRange, withinLens,
-  prettyDay, monthOf, countSessions, type ClimbRow, type SessionRow,
+  prettyDay, monthOf, countSessions, hoursOnWall, formatHours, gradeSections,
+  type ClimbRow, type SessionRow,
 } from './stats.ts';
 
 let failures = 0;
@@ -147,10 +149,10 @@ check('prettyDay says Today for today', prettyDay('2026-12-14', '2026-12-14') ==
 // Counted from the sessions table, not from distinct days: two trips to the
 // wall on one day are two sessions.
 const sess: SessionRow[] = [
-  { id: 's1', mode: 'boulder', started_at: new Date(2026, 11, 14, 10, 0).toISOString() },
-  { id: 's2', mode: 'rope',    started_at: new Date(2026, 11, 14, 19, 0).toISOString() },
-  { id: 's3', mode: 'both',    started_at: new Date(2026, 10, 2, 18, 0).toISOString() },
-  { id: 's4', mode: 'boulder', started_at: new Date(2025, 5, 1, 18, 0).toISOString() },
+  { id: 's1', mode: 'boulder', started_at: new Date(2026, 11, 14, 10, 0).toISOString(), ended_at: new Date(2026, 11, 14, 12, 30).toISOString() },
+  { id: 's2', mode: 'rope',    started_at: new Date(2026, 11, 14, 19, 0).toISOString(), ended_at: new Date(2026, 11, 14, 21, 0).toISOString() },
+  { id: 's3', mode: 'both',    started_at: new Date(2026, 10, 2, 18, 0).toISOString(), ended_at: null },
+  { id: 's4', mode: 'boulder', started_at: new Date(2025, 5, 1, 18, 0).toISOString(), ended_at: new Date(2025, 5, 1, 20, 0).toISOString() },
 ];
 check('two sessions in one day count twice', countSessions(sess, 'month', 'all', now) === 2);
 check('the year counts the earlier months too', countSessions(sess, 'year', 'all', now) === 3);
@@ -162,6 +164,36 @@ check('the rope lens drops a boulder session', countSessions(sess, 'month', 'rop
 check('a both session counts under boulder', countSessions(sess, 'year', 'boulder', now) === 2);
 check('a both session counts under rope', countSessions(sess, 'year', 'rope', now) === 2);
 check('no sessions is zero, not a crash', countSessions([], 'all', 'all', now) === 0);
+
+// ─── profile ───────────────────────────────────────────────────────────────
+// 2h30 + 2h + 2h, and the unended session contributes nothing.
+check('hours on the wall sums ended sessions', hoursOnWall(sess) === 6.5, String(hoursOnWall(sess)));
+check('a running session adds no hours', hoursOnWall([sess[2]]) === 0);
+check('formatHours rounds to whole hours', formatHours(6.5) === '7h', formatHours(6.5));
+check('formatHours falls back to minutes', formatHours(0.75) === '45m', formatHours(0.75));
+check('formatHours survives nothing logged', formatHours(0) === '0h');
+
+const secs = gradeSections(sample);
+check('gradeSections splits boulders from rope', secs.length === 2, String(secs.length));
+check('bouldering comes first', secs[0].title === 'Bouldering');
+check('gradeSections is easiest first', secs[0].rows[0].label === 'V3', secs[0].rows[0].label);
+check('gradeSections is hardest last', secs[0].rows[secs[0].rows.length - 1].label === 'V7');
+// Unlike the pyramid, this counts attempts too: it is a portrait of where
+// the time went, not a claim about what you have sent.
+check('gradeSections counts attempts as well as sends',
+  secs[0].rows.some(r => r.label === 'V6' && r.n === 2),
+  JSON.stringify(secs[0].rows));
+check('gradeSections sums tally counts', secs[0].rows.find(r => r.label === 'V3')?.n === 5);
+check('gradeSections omits a section with nothing in it', gradeSections(boulders).length === 1);
+check('gradeSections survives no climbs', gradeSections([]).length === 0);
+
+const ape = apeInches(162.6, 167.6);
+check('ape index is span minus height in inches', ape === 2, String(ape));
+check('ape index needs both measurements', apeInches(162.6, null) === null);
+check('height reads in feet and inches', formatHeight(162.6) === "5'4\"", formatHeight(162.6));
+check('a round height survives the trip', formatHeight(cmFromFeetInches(5, 4)) === formatHeight(162.6));
+check('an even span says so', formatApe(0) === 'EVEN APE');
+check('a negative ape index uses a minus sign', formatApe(-1) === '−1" APE', formatApe(-1));
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

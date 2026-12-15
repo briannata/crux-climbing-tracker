@@ -46,7 +46,6 @@ export function ThemeProvider({
 
   const value = useMemo<ThemeContextValue>(() => {
     const theme = buildTheme(palette, scheme);
-    const rampCache = new Map<number, string[]>();
     return {
       theme,
       scheme,
@@ -54,14 +53,13 @@ export function ThemeProvider({
       preference,
       setPreference,
       setPalette,
-      ramp: (count: number) => {
-        let r = rampCache.get(count);
-        if (!r) {
-          r = gradeRamp(palette, scheme, count);
-          rampCache.set(count, r);
-        }
-        return r;
-      },
+      // Computed on every call, deliberately. A cache keyed on `count`
+      // alone used to live here, and it survived a switch between light
+      // and dark: the theme went dark while the grade bars kept their
+      // light-mode colours, which in light mode left the hardest grade
+      // drawn in cream on cream. gradeRamp is a handful of array
+      // operations — far cheaper than a cache that can be wrong.
+      ramp: (count: number) => gradeRamp(palette, scheme, count),
     };
   }, [palette, scheme, preference]);
 

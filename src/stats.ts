@@ -39,6 +39,8 @@ export type SessionRow = {
   id: string;
   mode: string;
   started_at: string;
+  /** Null while a session is still running, or if it was never ended. */
+  ended_at: string | null;
 };
 
 export type Range = 'month' | 'year' | 'all';
@@ -236,4 +238,61 @@ export function prettyDay(day: string, today = isoDay()): string {
   if (day === today) return 'Today';
   const weekday = DAYS[new Date(y, m - 1, d).getDay()];
   return `${weekday} ${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+// ─── profile ───────────────────────────────────────────────────────────────
+
+/**
+ * Hours spent at the wall, from sessions that were actually ended.
+ *
+ * A session still running, or one left open because the phone died, has no
+ * length to measure — counting "now minus started_at" for those would make
+ * the total creep upwards on its own, which is worse than leaving it out.
+ */
+export function hoursOnWall(sessions: SessionRow[]): number {
+  let ms = 0;
+  for (const s of sessions) {
+    if (!s.ended_at) continue;
+    const span = new Date(s.ended_at).getTime() - new Date(s.started_at).getTime();
+    if (span > 0) ms += span;
+  }
+  return ms / 3_600_000;
+}
+
+/** '38h', or '45m' while there is less than an hour to show. */
+export function formatHours(hours: number): string {
+  if (hours >= 1) return `${Math.round(hours)}h`;
+  const mins = Math.round(hours * 60);
+  return mins > 0 ? `${mins}m` : '0h';
+}
+
+export type GradeCount = { label: string; n: number };
+export type GradeSection = { title: string; rows: GradeCount[] };
+
+/**
+ * Lifetime volume per grade, easiest first, split the way the profile
+ * reads it: boulders in one section, anything on a rope in the other.
+ *
+ * Unlike the pyramid this counts every climb, sent or not. The pyramid is
+ * a training tool and has to be honest about sends; this is a portrait of
+ * what you spend your time on.
+ */
+export function gradeSections(rows: ClimbRow[]): GradeSection[] {
+  const make = (title: string, kept: ClimbRow[]): GradeSection | null => {
+    if (kept.length === 0) return null;
+    const tally = new Map<string, number>();
+    for (const r of kept) {
+      tally.set(r.grade_base, (tally.get(r.grade_base) ?? 0) + (r.count > 0 ? r.count : 1));
+    }
+    const list = [...tally.entries()].map(([label, n]) => ({ label, n }));
+    // Easiest first: the shape of a climbing life is a wedge, and it reads
+    // as one when the long bars are at the top.
+    list.sort((a, b) => gradeOrder(a.label, null) - gradeOrder(b.label, null));
+    return { title, rows: list };
+  };
+
+  return [
+    make('Bouldering', rows.filter(r => r.discipline === 'boulder')),
+    make('Sport · lead and top rope', rows.filter(r => r.discipline !== 'boulder')),
+  ].filter((s): s is GradeSection => s !== null);
 }

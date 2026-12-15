@@ -54,6 +54,7 @@ function Gate() {
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="claim-username" />
       <Stack.Screen name="log-climb" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="edit-profile" options={{ presentation: 'modal' }} />
     </Stack>
   );
 }
