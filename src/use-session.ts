@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { type Discipline, formatGrade } from './grades.ts';
+import { isoDay } from './stats.ts';
 
 export type Mode = 'boulder' | 'rope' | 'both';
 
@@ -195,6 +196,10 @@ export function tallyRows(session: SessionState, userId: string, sessionId: stri
         count,
         detailed: false,
         sent: true,
+        // Explicitly the local date. The column defaults to Postgres
+        // current_date, which is UTC, so an evening session west of
+        // Greenwich was being filed under tomorrow.
+        climbed_on: isoDay(),
       };
     });
 }

@@ -28,6 +28,7 @@ import { useAuth } from '../src/auth-context.tsx';
 import {
   scaleFor, modifiersFor, modifierLabel, formatGrade, type Discipline,
 } from '../src/grades.ts';
+import { isoDay } from '../src/stats.ts';
 
 const MONO = 'monospace';
 
@@ -63,17 +64,6 @@ type Visit = {
   notes: string | null;
 };
 
-/**
- * Today in the local timezone. Deliberately not toISOString().slice(0, 10),
- * which is UTC and would file a Tuesday evening session in the Americas
- * under Wednesday.
- */
-function today(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function LogClimbScreen() {
@@ -100,7 +90,7 @@ export default function LogClimbScreen() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [visits, setVisits] = useState<Visit[] | null>(null);
-  const [visitDate, setVisitDate] = useState(today());
+  const [visitDate, setVisitDate] = useState(isoDay());
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -246,6 +236,7 @@ export default function LogClimbScreen() {
         tags,
         attempts: toInt(attempts),
         session_count: toInt(sessionCount),
+        climbed_on: isoDay(),
         notes: notes.trim() || null,
       });
 
@@ -260,7 +251,7 @@ export default function LogClimbScreen() {
           await api.insert('climb_visits', {
             climb_id: row.id,
             user_id: user.id,
-            visited_on: today(),
+            visited_on: isoDay(),
             attempts: toInt(attempts),
             sent,
             notes: notes.trim() || null,

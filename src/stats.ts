@@ -1,0 +1,208 @@
+/**
+ * Everything the stats screen shows, as pure functions over rows.
+ *
+ * Kept out of the component deliberately: these are the numbers the app
+ * makes claims about, and a claim about your hardest send is worth being
+ * able to test without rendering anything. src/checks.ts exercises the lot.
+ *
+ * Two things that are easy to get wrong and are handled here once:
+ *
+ *  - A row is not a climb. Tally rows carry `count`, so five V3s logged
+ *    from the pyramid are one row with count = 5. Everything that counts
+ *    climbs sums `count` rather than measuring the array.
+ *
+ *  - Dates are plain `YYYY-MM-DD` strings from the database and are
+ *    compared as strings. Parsing them into Date would drag the device's
+ *    timezone in and can shift a late evening session onto the next day.
+ */
+import { gradeOrder, formatGrade, type Discipline } from './grades.ts';
+
+export type ClimbRow = {
+  id: string;
+  discipline: Discipline;
+  grade_base: string;
+  grade_mod: string | null;
+  sent: boolean;
+  count: number;
+  detailed: boolean;
+  route_name: string | null;
+  attempts: number | null;
+  climbed_on: string;
+  starred: boolean;
+};
+
+export type Range = 'month' | 'year' | 'all';
+// 'rope' covers top rope and lead together: they share the YDS scale, and
+// nobody thinks of their rope pyramid as two separate pyramids.
+export type Lens = Discipline | 'all' | 'rope';
+
+// ─── date helpers ──────────────────────────────────────────────────────────
+
+/** Local `YYYY-MM-DD`; never toISOString, which is UTC and shifts evenings. */
+export function isoDay(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** The inclusive lower bound of a range, or null for all time. */
+export function rangeStart(range: Range, now = new Date()): string | null {
+  if (range === 'all') return null;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return range === 'month'
+    ? `${now.getFullYear()}-${p(now.getMonth() + 1)}-01`
+    : `${now.getFullYear()}-01-01`;
+}
+
+/** ' 2026-12-14' → '2026-12'. */
+export function monthOf(day: string): string {
+  return day.slice(0, 7);
+}
+
+// ─── filtering ─────────────────────────────────────────────────────────────
+
+export function withinLens(rows: ClimbRow[], lens: Lens): ClimbRow[] {
+  if (lens === 'all') return rows;
+  if (lens === 'rope') return rows.filter(r => r.discipline !== 'boulder');
+  return rows.filter(r => r.discipline === lens);
+}
+
+export function withinRange(rows: ClimbRow[], range: Range, now = new Date()): ClimbRow[] {
+  const from = rangeStart(range, now);
+  return from === null ? rows : rows.filter(r => r.climbed_on >= from);
+}
+
+// ─── summary ───────────────────────────────────────────────────────────────
+
+export type Summary = {
+  climbs: number;
+  sends: number;
+  attempts: number;
+  days: number;
+  projects: number;
+  hardest: { base: string; mod: string | null } | null;
+  hardestLabel: string;
+};
+
+export function summarise(rows: ClimbRow[]): Summary {
+  let climbs = 0;
+  let sends = 0;
+  const days = new Set<string>();
+  let hardest: { base: string; mod: string | null } | null = null;
+
+  for (const r of rows) {
+    const n = r.count > 0 ? r.count : 1;
+    climbs += n;
+    if (r.sent) sends += n;
+    days.add(r.climbed_on);
+    // Only a send counts towards your hardest. An attempt on V10 is not a
+    // V10, and a grade pyramid that says otherwise is flattering nonsense.
+    if (r.sent) {
+      if (!hardest || gradeOrder(r.grade_base, r.grade_mod) > gradeOrder(hardest.base, hardest.mod)) {
+        hardest = { base: r.grade_base, mod: r.grade_mod };
+      }
+    }
+  }
+
+  return {
+    climbs,
+    sends,
+    attempts: climbs - sends,
+    days: days.size,
+    // A project is a named climb you have worked and not yet sent. Tally
+    // rows have no identity to come back to, so they are never projects.
+    projects: rows.filter(r => r.detailed && !r.sent).length,
+    hardest,
+    hardestLabel: hardest ? formatGrade(hardest.base, hardest.mod) : '—',
+  };
+}
+
+// ─── pyramid ───────────────────────────────────────────────────────────────
+
+export type Bar = { grade: string; base: string; mod: string | null; sends: number; attempts: number };
+
+/**
+ * One bar per grade you have actually touched, hardest first.
+ *
+ * Empty grades are left out rather than drawn at zero: a pyramid padded with
+ * every rung of the scale is mostly blank space, and the shape of what you
+ * climb is the thing worth seeing.
+ */
+export function pyramid(rows: ClimbRow[]): Bar[] {
+  const byGrade = new Map<string, Bar>();
+  for (const r of rows) {
+    const grade = formatGrade(r.grade_base, r.grade_mod);
+    const key = `${r.discipline}|${grade}`;
+    let bar = byGrade.get(key);
+    if (!bar) {
+      bar = { grade, base: r.grade_base, mod: r.grade_mod, sends: 0, attempts: 0 };
+      byGrade.set(key, bar);
+    }
+    const n = r.count > 0 ? r.count : 1;
+    if (r.sent) bar.sends += n;
+    else bar.attempts += n;
+  }
+  return [...byGrade.values()].sort(
+    (a, b) => gradeOrder(b.base, b.mod) - gradeOrder(a.base, a.mod),
+  );
+}
+
+// ─── progress over time ────────────────────────────────────────────────────
+
+export type MonthStat = { month: string; label: string; climbs: number; hardestLabel: string };
+
+const MONTH_INITIALS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+
+/**
+ * The last `span` months up to and including this one, including the empty
+ * ones. A gap in the chart is information - it says you did not climb - so
+ * dropping blank months would quietly redraw a lay-off as continuous.
+ */
+export function byMonth(rows: ClimbRow[], span = 12, now = new Date()): MonthStat[] {
+  const buckets = new Map<string, ClimbRow[]>();
+  for (const r of rows) {
+    const m = monthOf(r.climbed_on);
+    const list = buckets.get(m);
+    if (list) list.push(r); else buckets.set(m, [r]);
+  }
+
+  const out: MonthStat[] = [];
+  for (let i = span - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const inMonth = buckets.get(key) ?? [];
+    const s = summarise(inMonth);
+    out.push({ month: key, label: MONTH_INITIALS[d.getMonth()], climbs: s.climbs, hardestLabel: s.hardestLabel });
+  }
+  return out;
+}
+
+// ─── history ───────────────────────────────────────────────────────────────
+
+export type DayGroup = { day: string; rows: ClimbRow[]; climbs: number; hardestLabel: string };
+
+/** Climbs grouped by the day they happened, most recent first. */
+export function byDay(rows: ClimbRow[]): DayGroup[] {
+  const buckets = new Map<string, ClimbRow[]>();
+  for (const r of rows) {
+    const list = buckets.get(r.climbed_on);
+    if (list) list.push(r); else buckets.set(r.climbed_on, [r]);
+  }
+  return [...buckets.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([day, group]) => {
+      const s = summarise(group);
+      return { day, rows: group, climbs: s.climbs, hardestLabel: s.hardestLabel };
+    });
+}
+
+/** '2026-12-14' → 'Sun 14 Dec 2026'. Built from the parts, so no timezone. */
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function prettyDay(day: string, today = isoDay()): string {
+  const [y, m, d] = day.split('-').map(Number);
+  if (!y || !m || !d) return day;
+  if (day === today) return 'Today';
+  const weekday = DAYS[new Date(y, m - 1, d).getDay()];
+  return `${weekday} ${d} ${MONTHS[m - 1]} ${y}`;
+}

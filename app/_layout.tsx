@@ -49,6 +49,7 @@ function Gate() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="history" />
       <Stack.Screen name="session" />
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="claim-username" />

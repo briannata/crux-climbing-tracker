@@ -150,7 +150,13 @@ try {
   check('B cannot add a visit to A project', steal.status === 401 || steal.status === 403, `status ${steal.status}`);
 
   const peek = await b('GET', `/climb_visits?climb_id=eq.${projId}&select=id`);
-  check('B cannot read A private project history', (peek.json || []).length === 0);
+  // Must be a real 200 with an empty array. Reading .length off a 404's
+  // error object yields undefined, which is not 0 - but an unparsed body
+  // yields null, which IS length 0, so this assertion flipped between pass
+  // and fail on the same broken state until it checked the status too.
+  check('B cannot read A private project history',
+    peek.status === 200 && Array.isArray(peek.json) && peek.json.length === 0,
+    `status ${peek.status}`);
 
   const anon = await fetch(`${DATA}/climbs?select=id`);
   check('anonymous is refused', anon.status >= 400, `status ${anon.status}`);

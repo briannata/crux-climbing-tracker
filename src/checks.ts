@@ -3,6 +3,10 @@ import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
   modifiersFor, formatGrade, parseGrade,
 } from './grades.ts';
+import {
+  summarise, pyramid, byMonth, byDay, rangeStart, withinRange, withinLens,
+  prettyDay, monthOf, type ClimbRow,
+} from './stats.ts';
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail = '') => {
@@ -72,6 +76,72 @@ check('5.11+ sorts above 5.11', gradeOrder('5.11', '+') > gradeOrder('5.11', '')
 check('5.11+ sorts below 5.12', gradeOrder('5.11', '+') < gradeOrder('5.12', ''));
 check('5.11a sorts below 5.11d', gradeOrder('5.11', 'a') < gradeOrder('5.11', 'd'));
 check('boulder modifiers are signs', modifiersFor('boulder').includes('+'));
+
+// ─── stats ─────────────────────────────────────────────────────────────────
+
+const row = (p: Partial<ClimbRow>): ClimbRow => ({
+  id: Math.random().toString(36).slice(2),
+  discipline: 'boulder', grade_base: 'V3', grade_mod: null,
+  sent: true, count: 1, detailed: false, route_name: null,
+  attempts: null, climbed_on: '2026-12-01', starred: false,
+  ...p,
+});
+
+const sample: ClimbRow[] = [
+  row({ grade_base: 'V3', count: 5, climbed_on: '2026-12-01' }),
+  row({ grade_base: 'V5', count: 1, climbed_on: '2026-12-01' }),
+  row({ grade_base: 'V6', count: 2, sent: false, climbed_on: '2026-12-01' }),
+  row({ grade_base: 'V4', count: 1, climbed_on: '2026-11-20' }),
+  row({ discipline: 'lead', grade_base: '5.11', grade_mod: 'a', climbed_on: '2026-11-20' }),
+  row({ grade_base: 'V7', detailed: true, sent: false, route_name: 'Nemesis', climbed_on: '2026-10-05' }),
+];
+
+const all = summarise(sample);
+// Eleven climbs from six rows: counting rows instead of summing `count` is
+// the single most likely way for every number on this screen to be wrong.
+check('a tally row counts as its count, not as one', all.climbs === 11, `got ${all.climbs}`);
+check('sends exclude attempts', all.sends === 8, `got ${all.sends}`);
+check('attempts are the remainder', all.attempts === 3, `got ${all.attempts}`);
+check('days out counts distinct dates', all.days === 3, `got ${all.days}`);
+// V7 and V6 are both unsent, so the hardest SEND is the V5.
+check('hardest ignores unsent harder climbs', all.hardestLabel === 'V5', all.hardestLabel);
+check('projects are named and unsent', all.projects === 1, `got ${all.projects}`);
+check('empty summary does not crash', summarise([]).hardestLabel === '—');
+
+const boulders = withinLens(sample, 'boulder');
+check('lens filters by discipline', boulders.length === 5, `got ${boulders.length}`);
+check('rope lens finds the one rope climb', withinLens(sample, 'lead').length === 1);
+check('hardest rope grade reads back', summarise(withinLens(sample, 'lead')).hardestLabel === '5.11a');
+check('rope lens covers top rope and lead', withinLens(sample, 'rope').length === 1);
+check('rope lens excludes boulders', withinLens(sample, 'rope').every(r => r.discipline !== 'boulder'));
+
+const bars = pyramid(boulders);
+check('pyramid is hardest first', bars[0].grade === 'V7', bars[0].grade);
+check('pyramid merges rows of the same grade', bars.find(b => b.grade === 'V3')?.sends === 5);
+check('pyramid separates sends from attempts', bars.find(b => b.grade === 'V6')?.attempts === 2);
+check('pyramid omits untouched grades', !bars.some(b => b.grade === 'V1'));
+
+const now = new Date(2026, 11, 14);
+check('month range starts on the first', rangeStart('month', now) === '2026-12-01');
+check('year range starts in January', rangeStart('year', now) === '2026-01-01');
+check('all time has no lower bound', rangeStart('all', now) === null);
+check('range filter drops earlier months', withinRange(sample, 'month', now).length === 3);
+check('all time keeps everything', withinRange(sample, 'all', now).length === 6);
+
+const months = byMonth(sample, 3, now);
+check('byMonth returns the span asked for', months.length === 3, `got ${months.length}`);
+check('byMonth ends on the current month', months[2].month === '2026-12');
+check('byMonth keeps empty months', byMonth(sample, 12, now).some(m => m.climbs === 0));
+check('byMonth sums counts', months[2].climbs === 8, `got ${months[2].climbs}`);
+
+const days = byDay(sample);
+check('byDay is most recent first', days[0].day === '2026-12-01');
+check('byDay sums the day', days[0].climbs === 8, `got ${days[0].climbs}`);
+check('monthOf slices the month', monthOf('2026-12-14') === '2026-12');
+// Formatted from the parts rather than through Date, so it cannot drift a
+// day either side depending on where the phone is.
+check('prettyDay names the weekday', prettyDay('2026-12-14', '2026-12-20') === 'Mon 14 Dec 2026', prettyDay('2026-12-14', '2026-12-20'));
+check('prettyDay says Today for today', prettyDay('2026-12-14', '2026-12-14') === 'Today');
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
