@@ -25,6 +25,7 @@ import { useTheme } from '../src/theme-context.tsx';
 import { useAuth } from '../src/auth-context.tsx';
 import { useProfile } from '../src/use-profile.ts';
 import { cmFromFeetInches, feetInchesFromCm, apeInches, formatApe } from '../src/body.ts';
+import { cleanHandle, describeHandleProblem, LINK_LABEL, type LinkKind } from '../src/links.ts';
 
 const MONO = 'monospace';
 
@@ -61,6 +62,7 @@ export default function EditProfileScreen() {
   const [hInch, setHInch] = useState('');
   const [wFeet, setWFeet] = useState('');
   const [wInch, setWInch] = useState('');
+  const [links, setLinks] = useState<Record<LinkKind, string>>({ instagram: '', kilter: '', tension: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -82,6 +84,11 @@ export default function EditProfileScreen() {
       setWFeet(String(feet));
       setWInch(String(inches));
     }
+    setLinks({
+      instagram: full.instagram ?? '',
+      kilter: full.kilter ?? '',
+      tension: full.tension ?? '',
+    });
     setLoaded(true);
   }, [full, loaded]);
 
@@ -95,6 +102,11 @@ export default function EditProfileScreen() {
       setError('Height and span want whole feet and inches.');
       return;
     }
+    const badLink = (['instagram', 'kilter', 'tension'] as LinkKind[])
+      .map(k => describeHandleProblem(k, links[k]))
+      .find(m => m !== null);
+    if (badLink) { setError(badLink); return; }
+
     setSaving(true);
     setError(null);
     try {
@@ -106,6 +118,9 @@ export default function EditProfileScreen() {
           display_name: blank(name),
           bio: blank(bio),
           pronouns: blank(pronouns),
+          instagram: cleanHandle(links.instagram) || null,
+          kilter: cleanHandle(links.kilter) || null,
+          tension: cleanHandle(links.tension) || null,
           height_cm: height,
           wingspan_cm: wingspan,
           updated_at: new Date().toISOString(),
@@ -199,6 +214,31 @@ export default function EditProfileScreen() {
               <Text style={s.derived}>{formatApe(preview)}</Text>
             )}
           </View>
+
+          {(['instagram', 'kilter', 'tension'] as LinkKind[]).map(kind => (
+            <View key={kind}>
+              <Text style={s.label}>{LINK_LABEL[kind]}</Text>
+              <TextInput
+                value={links[kind]}
+                onChangeText={v => setLinks(l => ({ ...l, [kind]: v }))}
+                placeholder={kind === 'instagram' ? 'handle, or paste the link' : 'your name on the board'}
+                placeholderTextColor={theme.muted}
+                style={s.input}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={120}
+              />
+            </View>
+          ))}
+
+          <Pressable
+            onPress={() => router.push('/change-username')}
+            accessibilityRole="button"
+            style={s.rowLink}
+          >
+            <Text style={s.rowLinkLabel}>Change username</Text>
+            <Text style={s.rowLinkValue}>@{full?.username ?? ''}</Text>
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -259,6 +299,13 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   unitInput: { flex: 1, minWidth: 0, paddingVertical: 10, fontFamily: MONO, fontSize: 13, color: t.text } as TextStyle,
   unitLabel: { fontFamily: MONO, fontSize: 11, color: t.muted, flexShrink: 0 } as TextStyle,
   derived: { fontFamily: MONO, fontSize: 11, color: t.accent, marginTop: 6 } as TextStyle,
+
+  rowLink: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderTopWidth: 1, borderTopColor: t.line, paddingTop: 14, marginTop: 4,
+  } as ViewStyle,
+  rowLinkLabel: { color: t.accent, fontSize: 13, fontWeight: '700' } as TextStyle,
+  rowLinkValue: { fontFamily: MONO, fontSize: 12, color: t.muted } as TextStyle,
 
   error: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 12 } as ViewStyle,
   errorText: { color: t.text, fontSize: 13 } as TextStyle,

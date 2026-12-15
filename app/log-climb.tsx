@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../src/theme-context.tsx';
 import { useAuth } from '../src/auth-context.tsx';
@@ -29,6 +30,8 @@ import {
   scaleFor, modifiersFor, modifierLabel, formatGrade, type Discipline,
 } from '../src/grades.ts';
 import { isoDay } from '../src/stats.ts';
+import { useSession } from '../src/use-session.ts';
+import { VenuePicker } from '../src/venue-picker.tsx';
 
 const MONO = 'monospace';
 
@@ -76,6 +79,16 @@ export default function LogClimbScreen() {
   const [mod, setMod] = useState('');
   const [sent, setSent] = useState(true);
   const [routeName, setRouteName] = useState('');
+  const [venue, setVenue] = useState<{ id: string; name: string } | null>(null);
+  const [pickingVenue, setPickingVenue] = useState(false);
+  const { session } = useSession();
+
+  // A climb logged during a session is almost always at that session's
+  // gym, so it starts there — and can still be changed.
+  useEffect(() => {
+    if (venue || !session?.venueId || !session.venueName) return;
+    setVenue({ id: session.venueId, name: session.venueName });
+  }, [session, venue]);
   const [setter, setSetter] = useState('');
   const [hold, setHold] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
@@ -230,6 +243,7 @@ export default function LogClimbScreen() {
         count: 1,
         detailed: true,
         starred,
+        venue_id: venue?.id ?? null,
         route_name: routeName.trim() || null,
         setter: setter.trim() || null,
         hold_color: hold,
@@ -506,6 +520,16 @@ export default function LogClimbScreen() {
             </View>
           </Section>
 
+          <Section theme={theme} label="Gym or crag">
+            <Pressable onPress={() => setPickingVenue(true)} accessibilityRole="button" style={s.venue}>
+              <Ionicons name="location-outline" size={15} color={theme.muted} />
+              <Text style={[s.venueValue, !venue && { color: theme.muted }]} numberOfLines={1}>
+                {venue?.name ?? 'Not set'}
+              </Text>
+              <Ionicons name="chevron-forward" size={14} color={theme.muted} />
+            </Pressable>
+          </Section>
+
           <Section theme={theme} label="Route name">
             <TextInput
               value={routeName}
@@ -662,6 +686,13 @@ export default function LogClimbScreen() {
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <VenuePicker
+        visible={pickingVenue}
+        selectedId={venue?.id ?? null}
+        onPick={v => { setVenue(v ? { id: v.id, name: v.name } : null); setPickingVenue(false); }}
+        onClose={() => setPickingVenue(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -733,6 +764,12 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   tag: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1 } as ViewStyle,
   hold: { width: 30, height: 30, borderRadius: 15 } as ViewStyle,
 
+  venue: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 9,
+    paddingHorizontal: 11, paddingVertical: 11,
+  } as ViewStyle,
+  venueValue: { flex: 1, minWidth: 0, color: t.text, fontSize: 13 } as TextStyle,
   input: {
     backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 9,
     paddingHorizontal: 11, paddingVertical: 10, fontSize: 13, color: t.text,

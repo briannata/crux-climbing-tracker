@@ -1,4 +1,6 @@
 import { apeInches, formatApe, formatHeight, cmFromFeetInches } from './body.ts';
+import { cleanHandle, describeHandleProblem, linkUrl } from './links.ts';
+import { normaliseVenueName, sameVenueName, matchesVenue } from './venues.ts';
 import { buildTheme, gradeRamp, contrast, parseCoolorsUrl, DEFAULT_PALETTE } from './theme.ts';
 import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
@@ -194,6 +196,42 @@ check('height reads in feet and inches', formatHeight(162.6) === "5'4\"", format
 check('a round height survives the trip', formatHeight(cmFromFeetInches(5, 4)) === formatHeight(162.6));
 check('an even span says so', formatApe(0) === 'EVEN APE');
 check('a negative ape index uses a minus sign', formatApe(-1) === '−1" APE', formatApe(-1));
+
+// ─── profile links ─────────────────────────────────────────────────────────
+check('a bare handle is left alone', cleanHandle('briannata') === 'briannata');
+check('an at-sign is stripped', cleanHandle('@briannata') === 'briannata');
+check('a profile URL gives up its handle', cleanHandle('https://www.instagram.com/briannata/') === 'briannata');
+check('a URL without a scheme still works', cleanHandle('instagram.com/briannata') === 'briannata');
+check('a query string is discarded', cleanHandle('https://instagram.com/briannata?hl=en') === 'briannata');
+check('blank stays blank', cleanHandle('   ') === '');
+check('a good instagram handle passes', describeHandleProblem('instagram', 'bri.anna_ta') === null);
+check('a space in an instagram handle fails', describeHandleProblem('instagram', 'bri anna') !== null);
+// cleanHandle runs first, so a pasted link is judged on what it yields.
+check('a pasted link is judged on its handle', describeHandleProblem('instagram', 'https://instagram.com/briannata/') === null);
+check('an empty link is not a problem', describeHandleProblem('kilter', '') === null);
+// A slash is read as a path separator, not as part of a name, so the last
+// segment wins rather than the whole thing being rejected.
+check('a slash is read as a path, last segment wins', cleanHandle('bri/anna') === 'anna');
+check('an at-sign inside a board name fails', describeHandleProblem('kilter', 'bri@anna') !== null);
+check('instagram chips link out', linkUrl('instagram', 'briannata') === 'https://www.instagram.com/briannata/');
+// The board apps have no documented public profile page, so their handles
+// are shown and not linked rather than pointing at a guess.
+check('kilter handles do not link anywhere', linkUrl('kilter', 'briannata') === null);
+check('tension handles do not link anywhere', linkUrl('tension', 'briannata') === null);
+check('a blank handle has no link', linkUrl('instagram', '') === null);
+
+// ─── venues ────────────────────────────────────────────────────────────────
+check('venue names lose their padding', normaliseVenueName('  TRC Durham  ') === 'TRC Durham');
+check('runs of spaces collapse', normaliseVenueName('TRC   Durham') === 'TRC Durham');
+check('case does not make a second venue', sameVenueName('trc durham', 'TRC Durham'));
+check('spacing does not make a second venue', sameVenueName('TRC  Durham ', 'TRC Durham'));
+check('different walls stay different', !sameVenueName('TRC Durham', 'TRC Raleigh'));
+const venue = { id: 'v1', kind: 'gym' as const, name: 'TRC Durham', address: 'Durham, NC' };
+check('search matches part of a name', matchesVenue(venue, 'durh'));
+check('search ignores case', matchesVenue(venue, 'TRC'));
+check('search also looks at the address', matchesVenue(venue, 'NC'));
+check('an empty search matches everything', matchesVenue(venue, '  '));
+check('search excludes what does not match', !matchesVenue(venue, 'raleigh'));
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

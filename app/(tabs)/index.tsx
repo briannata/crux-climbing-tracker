@@ -17,6 +17,7 @@ import { useTheme } from '@/src/theme-context';
 import { useAuth } from '@/src/auth-context';
 import { useSession, totalClimbs, formatElapsed } from '@/src/use-session';
 import { MountainScene } from '@/src/mountain-scene';
+import { VenuePicker } from '@/src/venue-picker';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -24,6 +25,7 @@ export default function HomeScreen() {
   const { profile } = useAuth();
   const { session, start } = useSession();
   const [now, setNow] = useState(Date.now());
+  const [pickingVenue, setPickingVenue] = useState(false);
 
   const s = StyleSheet.create(styles(theme));
 
@@ -36,9 +38,14 @@ export default function HomeScreen() {
     return () => clearInterval(id);
   }, [running]);
 
+  /**
+   * Going back to a running session is immediate. Starting a new one asks
+   * where first — optional, and "No gym" is the top of that list, but the
+   * gym is far easier to say now than to remember afterwards.
+   */
   const beginSession = () => {
-    if (!running) start();
-    router.push('/session');
+    if (running) router.push('/session');
+    else setPickingVenue(true);
   };
 
   return (
@@ -80,6 +87,17 @@ export default function HomeScreen() {
           <Text style={s.secondaryLabel}>Log a climb</Text>
         </Pressable>
       </View>
+    
+      <VenuePicker
+        visible={pickingVenue}
+        selectedId={session?.venueId ?? null}
+        onPick={venue => {
+          start({ venueId: venue?.id ?? null, venueName: venue?.name ?? null });
+          setPickingVenue(false);
+          router.push('/session');
+        }}
+        onClose={() => setPickingVenue(false)}
+      />
     </SafeAreaView>
   );
 }

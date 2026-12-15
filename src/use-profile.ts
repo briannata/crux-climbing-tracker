@@ -17,10 +17,13 @@ export type FullProfile = {
   pronouns: string | null;
   height_cm: number | null;
   wingspan_cm: number | null;
+  instagram: string | null;
+  kilter: string | null;
+  tension: string | null;
 };
 
 export const PROFILE_FIELDS =
-  'user_id,username,display_name,bio,pronouns,height_cm,wingspan_cm';
+  'user_id,username,display_name,bio,pronouns,height_cm,wingspan_cm,instagram,kilter,tension';
 
 export function useProfile() {
   const { user, api } = useAuth();

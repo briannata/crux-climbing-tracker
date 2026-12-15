@@ -24,6 +24,7 @@ import {
   visibleScale, hiddenScale, rangeIncluding, modifiersFor, modifierLabel,
   type Discipline,
 } from '../src/grades.ts';
+import { VenuePicker } from '../src/venue-picker.tsx';
 
 const MONO = 'monospace';
 
@@ -34,6 +35,10 @@ export default function SessionScreen() {
   const router = useRouter();
   const { theme, ramp } = useTheme();
   const { session, loading, start, end, add, undo, set } = useSession();
+  const [pickingVenue, setPickingVenue] = useState(false);
+  // True when the picker was opened on the way into a session rather than
+  // to change the gym of one already running.
+  const [startingHere, setStartingHere] = useState(false);
   const { user, api } = useAuth();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -131,13 +136,20 @@ export default function SessionScreen() {
         {running ? (
           <View>
             <Text style={s.clock}>{formatElapsed(now - (view.startedAt ?? now))}</Text>
-            <Text style={s.caption}>{view.venueName ?? 'No gym set'}</Text>
+            <Pressable
+              onPress={() => setPickingVenue(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Set the gym for this session"
+              hitSlop={8}
+            >
+              <Text style={[s.caption, s.captionLink]}>{view.venueName ?? 'Set a gym'}</Text>
+            </Pressable>
           </View>
         ) : (
           <View style={{ gap: 7 }}>
             <Text style={s.caption}>Not in a session</Text>
             <Pressable
-              onPress={() => start()}
+              onPress={() => { setStartingHere(true); setPickingVenue(true); }}
               accessibilityRole="button"
               style={s.startPill}
             >
@@ -349,6 +361,21 @@ export default function SessionScreen() {
               {running ? 'End session' : total > 0 ? 'Save climbs' : 'Nothing to save'}
             </Text>}
       </Pressable>
+
+      <VenuePicker
+        visible={pickingVenue}
+        selectedId={view.venueId}
+        onPick={venue => {
+          const where = { venueId: venue?.id ?? null, venueName: venue?.name ?? null };
+          // Picking is how you start from here, so the choice and the
+          // session begin in the same write rather than one after it.
+          if (startingHere) start(where);
+          else set(where);
+          setStartingHere(false);
+          setPickingVenue(false);
+        }}
+        onClose={() => { setStartingHere(false); setPickingVenue(false); }}
+      />
     </SafeAreaView>
   );
 }
@@ -391,6 +418,7 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   secondary: { paddingVertical: 13, paddingHorizontal: 16, borderRadius: 11, borderWidth: 1, borderColor: t.line, alignItems: 'center' } as ViewStyle,
   secondaryLabel: { color: t.text, fontSize: 13, fontWeight: '600' } as TextStyle,
 
+  captionLink: { color: t.accent } as TextStyle,
   startPill: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, borderWidth: 1, borderColor: t.accent } as ViewStyle,
   startPillLabel: { color: t.accent, fontSize: 13, fontWeight: '700' } as TextStyle,
   saveError: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 11 } as ViewStyle,

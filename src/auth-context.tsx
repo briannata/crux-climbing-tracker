@@ -37,6 +37,8 @@ type AuthContextValue = {
   signUp: (email: string, password: string, name: string) => Promise<void>;
   signOut: () => Promise<void>;
   claimUsername: (username: string) => Promise<void>;
+  changeUsername: (username: string) => Promise<void>;
+  usernameTaken: (username: string) => Promise<boolean>;
   refresh: () => Promise<void>;
 };
 
@@ -161,9 +163,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [api, auth, user]);
 
+  /**
+   * Is this handle already somebody's? Profiles are readable by anyone,
+   * which is what makes a username page shareable and what makes this
+   * check possible from the client. It is advice, not a guarantee: the
+   * unique index is the thing that actually decides, and between this
+   * answer and the write somebody else can take it.
+   */
+  const usernameTaken = useCallback(async (username: string) => {
+    const value = username.trim().toLowerCase();
+    if (!value) return false;
+    const row = await api.selectOne<{ user_id: string }>('profiles', {
+      select: 'user_id',
+      where: { username: `eq.${value}` },
+    });
+    return row !== null && row.user_id !== user?.id;
+  }, [api, user]);
+
+  /**
+   * Change the handle on an existing profile.
+   *
+   * The old one is released, not reserved: anyone can take it afterwards,
+   * and a link to it will then point at a stranger. The screen says so.
+   */
+  const changeUsername = useCallback(async (username: string) => {
+    const current = user ?? (await auth.currentUser());
+    if (!current) throw new Error('Not signed in.');
+    const value = username.trim().toLowerCase();
+    const problem = describeUsernameProblem(value);
+    if (problem) throw new Error(problem);
+    if (profile && value === profile.username.toLowerCase()) return;
+
+    try {
+      const rows = await api.update<Profile>(
+        'profiles',
+        { user_id: `eq.${current.id}` },
+        { username: value, updated_at: new Date().toISOString() },
+      );
+      // RLS makes a forbidden update a no-op rather than an error.
+      if (rows.length === 0) throw new Error('That profile is not yours to change.');
+      setProfile(p => (p ? { ...p, username: value } : p));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        throw new Error(`"${value}" is taken. Try another.`);
+      }
+      throw err;
+    }
+  }, [api, auth, user, profile]);
+
   const value = useMemo<AuthContextValue>(() => ({
-    status, user, profile, api, signIn, signUp, signOut, claimUsername, refresh: load,
-  }), [status, user, profile, api, signIn, signUp, signOut, claimUsername, load]);
+    status, user, profile, api, signIn, signUp, signOut, claimUsername,
+    changeUsername, usernameTaken, refresh: load,
+  }), [status, user, profile, api, signIn, signUp, signOut, claimUsername,
+      changeUsername, usernameTaken, load]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

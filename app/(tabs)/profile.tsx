@@ -10,7 +10,7 @@
  */
 import React, { useMemo } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, RefreshControl,
+  View, Text, Pressable, ScrollView, StyleSheet, RefreshControl, Linking,
   type ViewStyle, type TextStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +22,7 @@ import { useAuth } from '@/src/auth-context';
 import { useClimbs } from '@/src/use-climbs';
 import { useProfile } from '@/src/use-profile';
 import { apeInches, formatApe, formatHeight } from '@/src/body';
+import { linkUrl, LINK_LABEL, type LinkKind } from '@/src/links';
 import { summarise, gradeSections, hoursOnWall, formatHours } from '@/src/stats';
 
 const MONO = 'monospace';
@@ -42,10 +43,18 @@ export default function ProfileScreen() {
   const initial = name.charAt(0).toUpperCase();
   const ape = apeInches(full?.height_cm ?? null, full?.wingspan_cm ?? null);
 
-  const chips = [
-    full?.height_cm != null ? formatHeight(full.height_cm) : null,
-    ape != null ? formatApe(ape) : null,
-  ].filter((c): c is string => c !== null);
+  // Measurements first, then the places you exist elsewhere. Only the
+  // Instagram chip opens anything — see linkUrl for why.
+  type Chip = { key: string; text: string; url: string | null };
+  const chips: Chip[] = [
+    full?.height_cm != null ? { key: 'height', text: formatHeight(full.height_cm), url: null } : null,
+    ape != null ? { key: 'ape', text: formatApe(ape), url: null } : null,
+    ...(['instagram', 'kilter', 'tension'] as LinkKind[]).map<Chip | null>(kind => {
+      const handle = full?.[kind] ?? null;
+      if (!handle) return null;
+      return { key: kind, text: LINK_LABEL[kind].toUpperCase(), url: linkUrl(kind, handle) };
+    }),
+  ].filter((c): c is Chip => c !== null);
 
   // One colour per bar within a section. The ramp runs light to dark and
   // these rows run easiest first, so it is used as it comes: the wedge
@@ -86,7 +95,15 @@ export default function ProfileScreen() {
         {chips.length > 0 && (
           <View style={s.chips}>
             {chips.map(c => (
-              <View key={c} style={s.chip}><Text style={s.chipText}>{c}</Text></View>
+              <Pressable
+                key={c.key}
+                onPress={c.url ? () => void Linking.openURL(c.url!) : undefined}
+                disabled={!c.url}
+                accessibilityRole={c.url ? 'link' : 'text'}
+                style={s.chip}
+              >
+                <Text style={s.chipText}>{c.text}</Text>
+              </Pressable>
             ))}
           </View>
         )}
