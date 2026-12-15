@@ -72,6 +72,16 @@ export default function SessionScreen() {
   }
 
   /**
+   * Ending a session puts you back on home. Staying on a freshly emptied
+   * pyramid gives no sign the save worked and no obvious way out of a screen
+   * you are no longer in a session on.
+   */
+  const leave = () => {
+    end();
+    router.replace('/');
+  };
+
+  /**
    * Write the session up and only then clear it. If the save fails the
    * tally stays exactly where it was, because throwing away an evening's
    * climbs to a flaky connection is not an acceptable failure mode.
@@ -80,7 +90,7 @@ export default function SessionScreen() {
     if (!session || saving) return;
     setSaveError(null);
 
-    if (total === 0) { end(); return; }
+    if (total === 0) { leave(); return; }
     if (!user) { setSaveError('Sign in to save these climbs.'); return; }
 
     setSaving(true);
@@ -101,7 +111,7 @@ export default function SessionScreen() {
       }
       const rows = tallyRows(session, user.id, sessionId);
       if (rows.length) await api.insert('climbs', rows);
-      end();
+      leave();
     } catch (err) {
       setSaveError(
         err instanceof Error
