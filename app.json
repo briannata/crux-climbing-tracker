@@ -35,7 +35,13 @@
         }
       ],
       "expo-video",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Crux uses your location once, when you start a session, to offer the climbing gym you are at. It is never stored or shared."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

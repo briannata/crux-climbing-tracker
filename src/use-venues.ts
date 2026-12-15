@@ -26,7 +26,7 @@ export function useVenues() {
     setLoading(true);
     try {
       const rows = await api.select<Venue>('venues', {
-        select: 'id,kind,name,address',
+        select: 'id,kind,name,address,lat,lng',
         order: 'name.asc',
         limit: CAP,
       });
@@ -49,7 +49,11 @@ export function useVenues() {
    * conflict this fetches theirs and hands that back: the climber asked
    * for a venue with that name, and now there is one.
    */
-  const add = useCallback(async (name: string, kind: VenueKind): Promise<Venue> => {
+  const add = useCallback(async (
+    name: string,
+    kind: VenueKind,
+    place: { lat: number; lng: number; address: string | null } | null = null,
+  ): Promise<Venue> => {
     if (!user) throw new Error('Not signed in.');
     const clean = normaliseVenueName(name);
     if (clean.length < 2) throw new Error('That name is too short.');
@@ -58,13 +62,16 @@ export function useVenues() {
         name: clean,
         kind,
         created_by: user.id,
+        lat: place?.lat ?? null,
+        lng: place?.lng ?? null,
+        address: place?.address ?? null,
       });
       setVenues(list => [...list, row].sort((a, b) => a.name.localeCompare(b.name)));
       return row;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const existing = await api.selectOne<Venue>('venues', {
-          select: 'id,kind,name,address',
+          select: 'id,kind,name,address,lat,lng',
           where: { name: `ilike.${clean}`, kind: `eq.${kind}` },
         });
         if (existing) {

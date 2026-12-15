@@ -1,6 +1,7 @@
 import { apeInches, formatApe, formatHeight, cmFromFeetInches } from './body.ts';
 import { cleanHandle, describeHandleProblem, linkUrl } from './links.ts';
 import { normaliseVenueName, sameVenueName, matchesVenue } from './venues.ts';
+import { haversineKm, formatDistance, located, byDistance, atVenue, SAME_PLACE_KM } from './geo.ts';
 import { buildTheme, gradeRamp, contrast, parseCoolorsUrl, DEFAULT_PALETTE } from './theme.ts';
 import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
@@ -226,12 +227,47 @@ check('runs of spaces collapse', normaliseVenueName('TRC   Durham') === 'TRC Dur
 check('case does not make a second venue', sameVenueName('trc durham', 'TRC Durham'));
 check('spacing does not make a second venue', sameVenueName('TRC  Durham ', 'TRC Durham'));
 check('different walls stay different', !sameVenueName('TRC Durham', 'TRC Raleigh'));
-const venue = { id: 'v1', kind: 'gym' as const, name: 'TRC Durham', address: 'Durham, NC' };
+const venue = { id: 'v1', kind: 'gym' as const, name: 'TRC Durham', address: 'Durham, NC', lat: null, lng: null };
 check('search matches part of a name', matchesVenue(venue, 'durh'));
 check('search ignores case', matchesVenue(venue, 'TRC'));
 check('search also looks at the address', matchesVenue(venue, 'NC'));
 check('an empty search matches everything', matchesVenue(venue, '  '));
 check('search excludes what does not match', !matchesVenue(venue, 'raleigh'));
+
+// ─── distance ──────────────────────────────────────────────────────────────
+const SEA = { lat: 47.6062, lng: -122.3321 };   // Seattle
+const PDX = { lat: 45.5152, lng: -122.6784 };   // Portland, ~233 km south
+check('the same point is zero away', haversineKm(SEA, SEA) === 0);
+// Seattle to Portland is about 233 km as the crow flies.
+check('a known distance comes out right', Math.abs(haversineKm(SEA, PDX) - 233) < 3, haversineKm(SEA, PDX).toFixed(1));
+check('distance is the same both ways', haversineKm(SEA, PDX) === haversineKm(PDX, SEA));
+// A tenth of a degree of latitude is about 11.1 km anywhere on Earth.
+check('a small step measures sensibly',
+  Math.abs(haversineKm(SEA, { lat: SEA.lat + 0.1, lng: SEA.lng }) - 11.1) < 0.2);
+
+check('a stride away reads in feet', formatDistance(0.05).endsWith(' ft'), formatDistance(0.05));
+check('close by never rounds to nothing', formatDistance(0.001) === '50 ft', formatDistance(0.001));
+check('a short trip reads in tenths', formatDistance(1.61) === '1.0 mi', formatDistance(1.61));
+check('a long trip drops the decimal', formatDistance(80) === '50 mi', formatDistance(80));
+
+const gym = (id: string, name: string, lat: number | null, lng: number | null) =>
+  ({ id, kind: 'gym' as const, name, address: null, lat, lng });
+const walls = [
+  gym('a', 'Far Wall', 47.7, -122.33),
+  gym('b', 'Next Door', 47.607, -122.3325),
+  gym('c', 'Nameless Spot', null, null),
+];
+check('a venue with no coordinates is not ranked', located(walls).length === 2);
+const ranked = byDistance(located(walls), SEA);
+check('nearest comes first', ranked[0].name === 'Next Door', ranked[0].name);
+check('ranking keeps everything it was given', ranked.length === 2);
+
+// The threshold is deliberately loose: a first fix indoors drifts, and
+// asking the wrong question costs a tap while asking none costs the feature.
+check('the gym you are standing in is offered', atVenue(located(walls), SEA)?.name === 'Next Door');
+check('a gym across town is not', atVenue(located([walls[0], walls[2]]), SEA) === null);
+check('nothing placed means nothing to offer', atVenue(located([walls[2]]), SEA) === null);
+check('the threshold stays within a mile or so', SAME_PLACE_KM < 1.61);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

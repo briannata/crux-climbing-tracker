@@ -18,6 +18,9 @@ export type Venue = {
   kind: VenueKind;
   name: string;
   address: string | null;
+  /** Null for a venue someone typed in by hand rather than picked off a map. */
+  lat: number | null;
+  lng: number | null;
 };
 
 /**
