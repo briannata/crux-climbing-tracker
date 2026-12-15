@@ -111,26 +111,17 @@ export default function StatsScreen() {
           </View>
         )}
 
-        {total.climbs === 0 ? (
-          <View style={s.empty}>
-            <Text style={s.emptyTitle}>Nothing logged here yet</Text>
-            <Text style={s.emptyBody}>
-              {range === 'month'
-                ? 'No climbs this month. Try the year, or all time.'
-                : 'Log a few climbs and this fills in.'}
-            </Text>
-          </View>
-        ) : (
-          <>
-            <View style={s.grid}>
-              <Stat theme={theme} label="Climbs" value={String(total.climbs)} />
-              <Stat theme={theme} label="Sends" value={String(total.sends)} />
-              <Stat theme={theme} label="Hardest" value={total.hardestLabel} accent />
-              <Stat theme={theme} label="Days out" value={String(total.days)} />
-              <Stat theme={theme} label="Attempts" value={String(total.attempts)} />
-              <Stat theme={theme} label="Projects" value={String(total.projects)} />
-            </View>
+        <View style={s.grid}>
+          <Stat theme={theme} label="Climbs" value={String(total.climbs)} />
+          <Stat theme={theme} label="Sends" value={String(total.sends)} />
+          <Stat theme={theme} label="Hardest" value={total.hardestLabel} accent />
+          <Stat theme={theme} label="Sessions" value={String(total.days)} />
+          <Stat theme={theme} label="Attempts" value={String(total.attempts)} />
+          <Stat theme={theme} label="Projects" value={String(total.projects)} />
+        </View>
 
+        {bars.length > 0 && (
+          <>
             <View>
               <Text style={s.sectionLabel}>Pyramid</Text>
               <View style={{ gap: 6 }}>
@@ -189,10 +180,6 @@ export default function StatsScreen() {
             Showing your most recent 2,000 climbs. Older ones are not counted here yet.
           </Text>
         )}
-
-        <Text style={s.note}>
-          Counters you define yourself are still to come — these are the built-in ones.
-        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -252,10 +239,6 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   chartValue: { fontFamily: MONO, fontSize: 9, color: t.muted } as TextStyle,
   chartBar: { width: '72%', borderRadius: 3 } as ViewStyle,
   chartLabel: { fontFamily: MONO, fontSize: 9, color: t.muted } as TextStyle,
-
-  empty: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 12, padding: 18, gap: 5 } as ViewStyle,
-  emptyTitle: { color: t.text, fontSize: 15, fontWeight: '700' } as TextStyle,
-  emptyBody: { color: t.muted, fontSize: 13, lineHeight: 19 } as TextStyle,
 
   error: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 12 } as ViewStyle,
   errorText: { color: t.text, fontSize: 13 } as TextStyle,

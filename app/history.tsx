@@ -90,14 +90,6 @@ export default function HistoryScreen() {
               </View>
             ) : null
           }
-          ListEmptyComponent={
-            <View style={s.empty}>
-              <Text style={s.emptyTitle}>Nothing logged yet</Text>
-              <Text style={s.emptyBody}>
-                Climbs you log from a session or on their own both land here.
-              </Text>
-            </View>
-          }
           ListFooterComponent={
             capped ? (
               <Text style={s.note}>Showing your most recent 2,000 climbs.</Text>
@@ -171,10 +163,6 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   gradeText: { fontFamily: MONO, fontSize: 12, fontWeight: '700' } as TextStyle,
   rowTitle: { color: t.text, fontSize: 13, fontWeight: '600' } as TextStyle,
   rowMeta: { color: t.muted, fontSize: 11, marginTop: 1 } as TextStyle,
-
-  empty: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 12, padding: 18, gap: 5, marginTop: 10 } as ViewStyle,
-  emptyTitle: { color: t.text, fontSize: 15, fontWeight: '700' } as TextStyle,
-  emptyBody: { color: t.muted, fontSize: 13, lineHeight: 19 } as TextStyle,
 
   error: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 12, marginTop: 8 } as ViewStyle,
   errorText: { color: t.text, fontSize: 13 } as TextStyle,
