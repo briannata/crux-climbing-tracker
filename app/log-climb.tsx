@@ -18,11 +18,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator,
-  KeyboardAvoidingView, Platform, type ViewStyle, type TextStyle,
+  KeyboardAvoidingView, Platform, type ViewStyle, type TextStyle, type ImageStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 
 import { useTheme } from '../src/theme-context.tsx';
 import { useAuth } from '../src/auth-context.tsx';
@@ -32,6 +33,7 @@ import {
 import { isoDay } from '../src/stats.ts';
 import { useSession } from '../src/use-session.ts';
 import { VenuePicker } from '../src/venue-picker.tsx';
+import { useMediaDraft } from '../src/use-media.ts';
 
 const MONO = 'monospace';
 
@@ -107,6 +109,7 @@ export default function LogClimbScreen() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const media = useMediaDraft();
 
   const toInt = (v: string) => {
     const n = parseInt(v, 10);
@@ -261,6 +264,7 @@ export default function LogClimbScreen() {
       // alone while a climb has no visits. Failing here costs the per-day
       // breakdown, not the climb.
       if (row?.id) {
+        await media.attachTo(row.id, user.id, rows => api.insert('climb_media', rows));
         try {
           await api.insert('climb_visits', {
             climb_id: row.id,
@@ -638,6 +642,49 @@ export default function LogClimbScreen() {
             </View>
           </View>
 
+          <Section theme={theme} label="Photos and video">
+            <View style={s.mediaRow}>
+              {media.staged.map(m => (
+                <Pressable
+                  key={m.name}
+                  onPress={() => media.remove(m.name)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove this ${m.kind === 'video' ? 'video' : 'photo'}`}
+                  style={s.thumb}
+                >
+                  <Image source={{ uri: media.uriFor(m.name) }} style={s.thumbImage} contentFit="cover" />
+                  {m.kind === 'video' ? (
+                    <View style={s.thumbBadge}>
+                      <Ionicons name="play" size={11} color={theme.onAccent} />
+                    </View>
+                  ) : null}
+                  <View style={s.thumbClear}>
+                    <Ionicons name="close" size={12} color={theme.onAccent} />
+                  </View>
+                </Pressable>
+              ))}
+              <Pressable
+                onPress={() => void media.add('image')}
+                disabled={media.busy}
+                accessibilityRole="button"
+                accessibilityLabel="Add a photo"
+                style={s.thumbAdd}
+              >
+                <Ionicons name="image-outline" size={18} color={theme.muted} />
+              </Pressable>
+              <Pressable
+                onPress={() => void media.add('video')}
+                disabled={media.busy}
+                accessibilityRole="button"
+                accessibilityLabel="Add a video"
+                style={s.thumbAdd}
+              >
+                <Ionicons name="videocam-outline" size={18} color={theme.muted} />
+              </Pressable>
+            </View>
+            {media.error ? <Text style={s.mediaError}>{media.error}</Text> : null}
+          </Section>
+
           <Section theme={theme} label="Notes">
             <TextInput
               value={notes}
@@ -777,6 +824,24 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
 
   error: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.accent, borderRadius: 10, padding: 12 } as ViewStyle,
   errorText: { color: t.text, fontSize: 13, lineHeight: 18 } as TextStyle,
+  mediaError: { color: t.muted, fontSize: 12, marginTop: 8 } as TextStyle,
+
+  mediaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } as ViewStyle,
+  thumb: { width: 64, height: 64, borderRadius: 10, overflow: 'hidden', backgroundColor: t.surface } as ViewStyle,
+  thumbImage: { width: '100%' as const, height: '100%' as const } as ImageStyle,
+  // Bottom-left, so it never sits under the clear button.
+  thumbBadge: {
+    position: 'absolute', left: 4, bottom: 4, width: 18, height: 18, borderRadius: 9,
+    backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center',
+  } as ViewStyle,
+  thumbClear: {
+    position: 'absolute', right: 3, top: 3, width: 18, height: 18, borderRadius: 9,
+    backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center',
+  } as ViewStyle,
+  thumbAdd: {
+    width: 64, height: 64, borderRadius: 10, borderWidth: 1, borderColor: t.line,
+    borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center',
+  } as ViewStyle,
   primary: { borderRadius: 11, paddingVertical: 14, backgroundColor: t.accent, alignItems: 'center' } as ViewStyle,
   primaryLabel: { color: t.onAccent, fontSize: 14, fontWeight: '700' } as TextStyle,
 });

@@ -2,6 +2,10 @@ import { apeInches, formatApe, formatHeight, cmFromFeetInches } from './body.ts'
 import { cleanHandle, describeHandleProblem, linkUrl } from './links.ts';
 import { normaliseVenueName, sameVenueName, matchesVenue } from './venues.ts';
 import { haversineKm, formatDistance, located, byDistance, atVenue, SAME_PLACE_KM } from './geo.ts';
+import {
+  isBareName, extensionFor, newMediaName, presentMedia, nextPosition,
+  type MediaRow,
+} from './media.ts';
 import { buildTheme, gradeRamp, contrast, parseCoolorsUrl, DEFAULT_PALETTE } from './theme.ts';
 import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
@@ -268,6 +272,61 @@ check('the gym you are standing in is offered', atVenue(located(walls), SEA)?.na
 check('a gym across town is not', atVenue(located([walls[0], walls[2]]), SEA) === null);
 check('nothing placed means nothing to offer', atVenue(located([walls[2]]), SEA) === null);
 check('the threshold stays within a mile or so', SAME_PLACE_KM < 1.61);
+
+// ─── Local media ───────────────────────────────────────────────────────────
+// v1 stored absolute paths and lost 236 files when iOS changed the app's
+// container UUID. These checks exist so that the name written to the
+// database can never again be something that a path could hide inside.
+console.log('\n— local media —');
+
+check('a plain filename is fine', isBareName('a3f9b1.jpg'));
+check('an absolute iOS path is not',
+  !isBareName('/var/mobile/Containers/Data/Application/AB/Documents/a.jpg'));
+check('a file:// URI is not', !isBareName('file:///x/a.jpg'));
+check('a photo library reference is not', !isBareName('ph://AB12-CD34'));
+check('a relative path with a folder is not', !isBareName('media/a3f9.jpg'));
+check('a windows path is not', !isBareName('C:\\x\\a.jpg'));
+check('climbing out of the folder is not', !isBareName('../a3f9.jpg'));
+check('a dotfile is not', !isBareName('.a3f9.jpg'));
+check('a bare dot is not', !isBareName('.'));
+check('a name with no extension is not', !isBareName('a3f9'));
+check('an empty name is not', !isBareName(''));
+check('a name with a space is not', !isBareName('my photo.jpg'));
+
+// The extension follows the picker when we can show it, and otherwise
+// falls back — a name the database would reject must never be built.
+check('a jpeg keeps its extension', extensionFor('image', 'IMG_0042.JPEG') === 'jpeg');
+check('case is not preserved', extensionFor('image', 'a.PNG') === 'png');
+check('a query string is ignored', extensionFor('image', 'a.heic?w=1') === 'heic');
+check('an unknown image type falls back', extensionFor('image', 'a.tiff') === 'jpg');
+check('no extension falls back', extensionFor('image', 'IMG_0042') === 'jpg');
+check('a video keeps mov', extensionFor('video', 'clip.mov') === 'mov');
+check('a video given an image type falls back', extensionFor('video', 'clip.png') === 'mp4');
+
+// Whatever the picker hands over, the generated name has to pass the same
+// test the database applies.
+for (const source of ['/var/x/IMG 1.JPEG', 'ph://AB', '../../etc/passwd', '', 'a.tiff?x=1']) {
+  const made = newMediaName('image', source, () => 0.5);
+  check(`a name built from ${JSON.stringify(source)} is storable`, isBareName(made), made);
+}
+check('two names differ', newMediaName('image', 'a.jpg') !== newMediaName('image', 'a.jpg'));
+check('a video name is an mp4 by default', newMediaName('video', 'x').endsWith('.mp4'));
+
+const shot = (id: string, name: string | null, position: number): MediaRow => ({
+  id, climb_id: 'c1', local_name: name, url: null, kind: 'image', is_send: false, position,
+});
+const shots = [shot('b', 'two.jpg', 1), shot('a', 'one.jpg', 0), shot('c', 'gone.jpg', 2)];
+const here = new Set(['one.jpg', 'two.jpg']);
+
+check('media comes back in order', presentMedia(shots, here).map(r => r.local_name).join() === 'one.jpg,two.jpg');
+// The case that matters: a second phone syncs the rows and not the bytes.
+check('a row with no file on this device is skipped', presentMedia(shots, here).length === 2);
+check('no files means nothing to show', presentMedia(shots, new Set()).length === 0);
+check('a remote row is not mistaken for a local one',
+  presentMedia([{ ...shot('d', null, 0), url: 'https://x/y.jpg' }], here).length === 0);
+check('ties fall back to id', presentMedia([shot('z', 'one.jpg', 0), shot('a', 'two.jpg', 0)], here)[0].id === 'a');
+check('the next slot goes on the end', nextPosition(shots) === 3);
+check('the first slot is zero', nextPosition([]) === 0);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

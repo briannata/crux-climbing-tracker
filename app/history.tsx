@@ -5,19 +5,22 @@
  * at the Depot", not climb #412. Each heading carries the day's volume and
  * its hardest send so the list can be skimmed without opening anything.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Pressable, SectionList, StyleSheet, ActivityIndicator,
-  RefreshControl, type ViewStyle, type TextStyle,
+  RefreshControl, type ViewStyle, type TextStyle, type ImageStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 
 import { useTheme } from '@/src/theme-context';
 import { useClimbs } from '@/src/use-climbs';
 import { formatGrade } from '@/src/grades';
 import { byDay, withinLens, prettyDay, type ClimbRow, type Lens } from '@/src/stats';
+import { useAllMedia, useOrphanSweep } from '@/src/use-media';
+import type { MediaRow } from '@/src/media';
 
 const MONO = 'monospace';
 const LENSES: [Lens, string][] = [['all', 'All'], ['boulder', 'Boulder'], ['rope', 'Rope']];
@@ -30,6 +33,19 @@ export default function HistoryScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const { rows, error, refreshing, capped, reload } = useClimbs();
+  const media = useAllMedia();
+
+  // Files the database no longer claims: a crash between copying a file and
+  // writing its row, or a climb deleted on another phone so the rows
+  // cascaded away while this one kept the bytes. Invisible either way, so
+  // it is swept here rather than asked about. Once per visit, best effort.
+  const sweep = useOrphanSweep();
+  const swept = useRef(false);
+  useEffect(() => {
+    if (swept.current) return;
+    swept.current = true;
+    void sweep().catch(() => {});
+  }, [sweep]);
   const [lens, setLens] = useState<Lens>('all');
 
   const s = StyleSheet.create(styles(theme));
@@ -104,14 +120,26 @@ export default function HistoryScreen() {
               </Text>
             </View>
           )}
-          renderItem={({ item }) => <Row theme={theme} climb={item} />}
+          renderItem={({ item }) => (
+            <Row
+              theme={theme}
+              climb={item}
+              media={media.byClimb.get(item.id) ?? []}
+              uriFor={media.uriFor}
+            />
+          )}
         />
       )}
     </SafeAreaView>
   );
 }
 
-function Row({ theme, climb }: { theme: ReturnType<typeof useTheme>['theme']; climb: ClimbRow }) {
+function Row({ theme, climb, media, uriFor }: {
+  theme: ReturnType<typeof useTheme>['theme'];
+  climb: ClimbRow;
+  media: MediaRow[];
+  uriFor: (name: string) => string;
+}) {
   const s = StyleSheet.create(styles(theme));
   const n = climb.count > 0 ? climb.count : 1;
   const detail = [
@@ -136,6 +164,25 @@ function Row({ theme, climb }: { theme: ReturnType<typeof useTheme>['theme']; cl
           {climb.starred ? '  ★' : ''}
         </Text>
         {!!detail && <Text style={s.rowMeta} numberOfLines={1}>{detail}</Text>}
+        {media.length > 0 && (
+          <View style={s.shots}>
+            {media.map(m => (
+              <View key={m.id} style={s.shot}>
+                <Image
+                  source={{ uri: uriFor(m.local_name!) }}
+                  style={s.shotImage}
+                  contentFit="cover"
+                  accessibilityLabel={m.kind === 'video' ? 'Video of this climb' : 'Photo of this climb'}
+                />
+                {m.kind === 'video' ? (
+                  <View style={s.shotBadge}>
+                    <Ionicons name="play" size={9} color={theme.onAccent} />
+                  </View>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -158,7 +205,15 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   dayTitle: { color: t.text, fontSize: 14, fontWeight: '700' } as TextStyle,
   dayMeta: { fontFamily: MONO, fontSize: 10, letterSpacing: 0.8, color: t.muted, marginTop: 2 } as TextStyle,
 
-  row: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 7 } as ViewStyle,
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 7 } as ViewStyle,
+
+  shots: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 } as ViewStyle,
+  shot: { width: 46, height: 46, borderRadius: 7, overflow: 'hidden', backgroundColor: t.surface } as ViewStyle,
+  shotImage: { width: '100%' as const, height: '100%' as const } as ImageStyle,
+  shotBadge: {
+    position: 'absolute', left: 3, bottom: 3, width: 15, height: 15, borderRadius: 8,
+    backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center',
+  } as ViewStyle,
   gradeChip: { minWidth: 48, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 7, alignItems: 'center' } as ViewStyle,
   gradeText: { fontFamily: MONO, fontSize: 12, fontWeight: '700' } as TextStyle,
   rowTitle: { color: t.text, fontSize: 13, fontWeight: '600' } as TextStyle,
