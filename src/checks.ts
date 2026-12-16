@@ -599,6 +599,16 @@ check('the biggest month wins', year.bestMonth?.short === 'JUL', year.bestMonth?
 check('a year is measured against the years before it',
   year.progressLine.includes('new high point'), year.progressLine);
 
+// The setter card names most and least sent. With one setter there is no
+// least, and the copy must not imply one.
+const oneSetter = wrappedFor([wc('2026-03-01', 'V3', { setter: 'Ana' })], '2026-03')!;
+check('one setter is named as the most sent', oneSetter.setterHeadline === 'Most sent setter', oneSetter.setterHeadline);
+check('and no least-sent is promised', oneSetter.setLeast === null);
+check('the note says why', oneSetter.setterNote.includes('no least-sent'), oneSetter.setterNote);
+check('two setters are named most and least sent',
+  july.setterHeadline === 'Most sent, and least sent', july.setterHeadline);
+check('and both ends are filled', july.setMost !== null && july.setLeast !== null);
+
 const arch = archive(log, gymNames);
 check('the archive lists a year per year', arch.length === 2, String(arch.length));
 check('newest year first', arch[0].year.key === '2026', arch[0].year.key);

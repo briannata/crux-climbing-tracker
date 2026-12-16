@@ -209,12 +209,12 @@ function setterCopy(setters: SetterStat[], taggedSends: number) {
   if (setters.length === 0) return { headline: '', note: '' };
   if (setters.length === 1) {
     return {
-      headline: 'One setter owned it',
+      headline: 'Most sent setter',
       note: `Only ${setters[0].name} got tagged, so there is no least-sent to name.`,
     };
   }
   return {
-    headline: 'You have a favourite, and a nemesis',
+    headline: 'Most sent, and least sent',
     note: `${setters.length} setters tagged across ${taggedSends} of your sends.`,
   };
 }
