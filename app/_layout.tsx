@@ -7,6 +7,7 @@ import 'react-native-reanimated';
 
 import { ThemeProvider, useTheme } from '@/src/theme-context';
 import { AuthProvider, useAuth } from '@/src/auth-context';
+import { useSettingsSync } from '@/src/use-settings';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -21,6 +22,7 @@ const ONBOARDING = new Set(['sign-in', 'claim-username']);
 
 function Gate() {
   const { status } = useAuth();
+  useSettingsSync();
   const { theme } = useTheme();
   const segments = useSegments();
   const router = useRouter();
@@ -50,6 +52,7 @@ function Gate() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="history" />
+      <Stack.Screen name="settings" />
       <Stack.Screen name="session" />
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="claim-username" />

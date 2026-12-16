@@ -1,0 +1,148 @@
+/**
+ * Loading, caching and saving the climber's settings.
+ *
+ * Three places hold the palette, for three different reasons:
+ *   • the theme context — what the app is painted with right now
+ *   • AsyncStorage      — so a cold start paints correctly before the
+ *                         network answers, and keeps working offline
+ *   • user_settings     — the record that follows them to another device
+ *
+ * The cache is what stops the app opening in the default green every time
+ * and snapping to the real palette a second later.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { useAuth } from './auth-context.tsx';
+import { useTheme } from './theme-context.tsx';
+import {
+  DEFAULT_SETTINGS, settingsFrom, cleanPalette, cleanScheme,
+  type Settings, type SettingsRow,
+} from './settings.ts';
+import type { ColorScheme } from './theme.ts';
+
+const CACHE_KEY = 'crux.settings.v1';
+
+async function readCache(): Promise<Settings | null> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { palette?: unknown; colorScheme?: unknown };
+    const palette = cleanPalette(parsed.palette);
+    if (!palette) return null;
+    return { palette, colorScheme: cleanScheme(parsed.colorScheme) };
+  } catch {
+    // A corrupt cache is not worth a crash on launch, and the default
+    // palette is always a valid thing to paint with.
+    return null;
+  }
+}
+
+async function writeCache(settings: Settings): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(settings));
+  } catch {
+    // Losing the cache costs a flash of the default on next launch.
+  }
+}
+
+/**
+ * Keeps the theme in step with the stored settings.
+ *
+ * Mounted once, inside the auth provider and below the theme provider. The
+ * cache is applied first and the server's answer second, so the common case
+ * — nothing changed since last launch — never visibly repaints.
+ */
+export function useSettingsSync() {
+  const { api, user, status } = useAuth();
+  const { setPalette, setPreference } = useTheme();
+  const applied = useRef(false);
+
+  // Cache first, and only until the server answers.
+  useEffect(() => {
+    if (applied.current) return;
+    void readCache().then(cached => {
+      if (!cached || applied.current) return;
+      setPalette(cached.palette);
+      setPreference(cached.colorScheme);
+    });
+  }, [setPalette, setPreference]);
+
+  useEffect(() => {
+    if (status !== 'ready' || !user) return;
+    let live = true;
+    void (async () => {
+      try {
+        const row = await api.selectOne<SettingsRow>('user_settings', {
+          select: 'palette,color_scheme',
+          where: { user_id: `eq.${user.id}` },
+        });
+        if (!live) return;
+        const settings = settingsFrom(row);
+        applied.current = true;
+        setPalette(settings.palette);
+        setPreference(settings.colorScheme);
+        void writeCache(settings);
+      } catch {
+        // Offline, or the row is not there yet. The cache already painted
+        // the app, and saving a change will create the row.
+      }
+    })();
+    return () => { live = false; };
+  }, [api, user, status, setPalette, setPreference]);
+}
+
+/**
+ * Read and write settings from the settings screen.
+ *
+ * Writes go to the theme immediately and to the server afterwards: changing
+ * a palette should look instant, and a save that fails should say so
+ * without having blocked the preview.
+ */
+export function useSettings() {
+  const { api, user } = useAuth();
+  const { palette, preference, setPalette, setPreference } = useTheme();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const persist = useCallback(async (next: Settings) => {
+    void writeCache(next);
+    if (!user) return;
+    setSaving(true);
+    setError(null);
+    try {
+      // Upsert: the row is created lazily, so a climber who has never
+      // opened settings has no row to update.
+      await api.upsert('user_settings', {
+        user_id: user.id,
+        palette: next.palette,
+        color_scheme: next.colorScheme,
+        updated_at: new Date().toISOString(),
+      }, 'user_id');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save that.');
+    } finally {
+      setSaving(false);
+    }
+  }, [api, user]);
+
+  const choosePalette = useCallback((next: string[]) => {
+    setPalette(next);
+    void persist({ palette: next, colorScheme: preference });
+  }, [persist, preference, setPalette]);
+
+  const chooseScheme = useCallback((next: ColorScheme) => {
+    setPreference(next);
+    void persist({ palette, colorScheme: next });
+  }, [palette, persist, setPreference]);
+
+  return {
+    palette,
+    preference,
+    choosePalette,
+    chooseScheme,
+    saving,
+    error,
+    defaults: DEFAULT_SETTINGS,
+  };
+}

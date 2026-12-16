@@ -8,6 +8,9 @@ import {
 } from './media.ts';
 import { buildTheme, gradeRamp, contrast, parseCoolorsUrl, DEFAULT_PALETTE } from './theme.ts';
 import {
+  cleanPalette, cleanScheme, settingsFrom, samePalette, isDefaultPalette,
+} from './settings.ts';
+import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
   modifiersFor, formatGrade, parseGrade,
 } from './grades.ts';
@@ -327,6 +330,61 @@ check('a remote row is not mistaken for a local one',
 check('ties fall back to id', presentMedia([shot('z', 'one.jpg', 0), shot('a', 'two.jpg', 0)], here)[0].id === 'a');
 check('the next slot goes on the end', nextPosition(shots) === 3);
 check('the first slot is zero', nextPosition([]) === 0);
+
+// ─── Settings ──────────────────────────────────────────────────────────────
+// A stored row can be older than the code, or hand-edited in the console.
+// Anything that reaches buildTheme has to be known-good, because a bad
+// palette does not fail — it quietly paints the whole app wrong.
+console.log('\n— settings —');
+
+check('a real palette survives', cleanPalette(['faf3dd', '4a7c59'])?.length === 2);
+check('case is normalised', cleanPalette(['FAF3DD', '4A7C59'])?.[0] === 'faf3dd');
+check('one stop is not a palette', cleanPalette(['faf3dd']) === null);
+check('eleven stops is not a palette', cleanPalette(new Array(11).fill('faf3dd')) === null);
+check('a short hex is rejected', cleanPalette(['fff', '4a7c59']) === null);
+check('a hash prefix is rejected', cleanPalette(['#faf3dd', '4a7c59']) === null);
+check('a non-hex word is rejected', cleanPalette(['tomato', '4a7c59']) === null);
+check('a string is not an array', cleanPalette('faf3dd-4a7c59') === null);
+check('null is not a palette', cleanPalette(null) === null);
+
+check('a known scheme is kept', cleanScheme('dark') === 'dark');
+check('an unknown scheme falls back to system', cleanScheme('sepia') === 'system');
+check('a missing scheme falls back to system', cleanScheme(undefined) === 'system');
+
+check('no row means defaults', isDefaultPalette(settingsFrom(null).palette));
+check('a broken palette falls back rather than painting wrong',
+  isDefaultPalette(settingsFrom({ palette: ['nope'], color_scheme: 'dark' }).palette));
+check('a broken palette does not take the scheme down with it',
+  settingsFrom({ palette: ['nope'], color_scheme: 'dark' }).colorScheme === 'dark');
+check('a good row is used', settingsFrom({ palette: ['000000', 'ffffff'], color_scheme: 'light' }).palette.length === 2);
+
+check('the same palette compares equal', samePalette(['faf3dd', '4a7c59'], ['FAF3DD', '4A7C59']));
+check('order matters', !samePalette(['faf3dd', '4a7c59'], ['4a7c59', 'faf3dd']));
+check('a different length is different', !samePalette(['faf3dd'], ['faf3dd', '4a7c59']));
+
+// Every preset on the settings screen has to parse, and has to produce a
+// readable app in both schemes. A preset that fails this ships a palette
+// the climber cannot read with.
+const PRESETS = [
+  DEFAULT_PALETTE,
+  ['f8f9fa', 'dee2e6', 'adb5bd', '495057', '212529'],
+  ['edf2f4', '8d99ae', '2b2d42', 'ef233c', 'd90429'],
+  ['fec89a', 'f9dcc4', 'd4a373', 'a5714a', '6b4423'],
+  ['caf0f8', '90e0ef', '00b4d8', '0077b6', '03045e'],
+];
+for (const stops of PRESETS) {
+  const name = stops[0];
+  check(`preset ${name} is a valid palette`, cleanPalette(stops) !== null);
+  for (const scheme of ['light', 'dark'] as const) {
+    const th = buildTheme(stops, scheme);
+    check(`preset ${name} keeps text readable in ${scheme}`,
+      contrast(th.text, th.bg) >= 7, contrast(th.text, th.bg).toFixed(1));
+    check(`preset ${name} keeps the accent readable in ${scheme}`,
+      contrast(th.accent, th.bg) >= 4.5, contrast(th.accent, th.bg).toFixed(1));
+    check(`preset ${name} keeps labels on the accent readable in ${scheme}`,
+      contrast(th.onAccent, th.accent) >= 4.5, contrast(th.onAccent, th.accent).toFixed(1));
+  }
+}
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

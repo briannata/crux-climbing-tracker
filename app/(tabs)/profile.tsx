@@ -88,6 +88,14 @@ export default function ProfileScreen() {
           >
             <Ionicons name="create-outline" size={16} color={theme.accent} />
           </Pressable>
+          <Pressable
+            onPress={() => router.push('/settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            style={s.iconBtn}
+          >
+            <Ionicons name="options-outline" size={16} color={theme.accent} />
+          </Pressable>
         </View>
 
         {!!full?.bio && <Text style={s.bio}>{full.bio}</Text>}
