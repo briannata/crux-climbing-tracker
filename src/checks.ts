@@ -19,7 +19,7 @@ import { tallyRows } from './use-session.ts';
 import {
   parsePeriod, periodLabel, periodShort, inPeriod, allWrapped, wrappedFor,
   archive, cardsFor, shareText, buildGyms, buildSetters, buildGrades,
-  tiedEnds, nameList,
+  tiedEnds, nameList, wrappedToOffer, previousMonthKey,
   type WrappedClimb,
 } from './wrapped.ts';
 import {
@@ -642,6 +642,44 @@ check('and the copy says so', allSquare.setterHeadline === 'All square', allSqua
 check('with the count they share', allSquare.setterNote.includes('all on 4'), allSquare.setterNote);
 check('tiedEnds on nothing is empty', tiedEnds([]).most.length === 0 && tiedEnds([]).least.length === 0);
 check('nameList on nothing is empty', nameList([]) === '');
+
+// What the home screen offers when you open the app.
+const jan = new Date(2027, 0, 9);
+const feb = new Date(2026, 1, 9);
+const mar = new Date(2026, 2, 9);
+const dec = new Date(2026, 11, 9);
+
+// Climbs in January, March and December 2026, so each rule has a month
+// that can actually answer it.
+const offerLog = [
+  wc('2026-01-10', 'V3'), wc('2026-03-10', 'V3'), wc('2026-12-10', 'V4'),
+];
+check('the month just gone is offered', wrappedToOffer(offerLog, [], feb)?.key === '2026-01',
+  wrappedToOffer(offerLog, [], feb)?.key ?? 'none');
+// A wrapped for the month you are standing in is a half-told story, and
+// offering it on the 3rd would spend the moment on three sessions.
+check('the month you are in is never offered', wrappedToOffer(offerLog, [], dec)?.key !== '2026-12');
+check('a month with no climbs is not offered', wrappedToOffer(offerLog, [], mar) === null,
+  wrappedToOffer(offerLog, [], mar)?.key ?? 'none');
+check('a dismissed month stays dismissed', wrappedToOffer(offerLog, ['2026-01'], feb) === null);
+// Opening in June must not dig up March. An unopened wrapped waits in the
+// archive rather than following you around.
+check('only the month just gone, never a backlog',
+  wrappedToOffer(offerLog, [], new Date(2026, 5, 9)) === null,
+  wrappedToOffer(offerLog, [], new Date(2026, 5, 9))?.key ?? 'none');
+
+// January: the year is the bigger story, and December is a tap away.
+check('in January the year comes first', wrappedToOffer(offerLog, [], jan)?.key === '2026',
+  wrappedToOffer(offerLog, [], jan)?.key ?? 'none');
+check('and it is offered as a year', wrappedToOffer(offerLog, [], jan)?.kind === 'year');
+check('once the year is seen, December gets its turn',
+  wrappedToOffer(offerLog, ['2026'], jan)?.key === '2026-12',
+  wrappedToOffer(offerLog, ['2026'], jan)?.key ?? 'none');
+check('with both seen, nothing is offered', wrappedToOffer(offerLog, ['2026', '2026-12'], jan) === null);
+check('an empty log offers nothing', wrappedToOffer([], [], feb) === null);
+check('December rolls back to January', previousMonthKey(new Date(2027, 0, 5)) === '2026-12',
+  previousMonthKey(new Date(2027, 0, 5)));
+check('and March to February', previousMonthKey(new Date(2026, 2, 5)) === '2026-02');
 
 const arch = archive(log, gymNames);
 check('the archive lists a year per year', arch.length === 2, String(arch.length));

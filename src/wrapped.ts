@@ -481,6 +481,54 @@ export function archive(
     }));
 }
 
+// ─── what to offer when the app opens ──────────────────────────────────────
+
+/** The month before `now`, as 'YYYY-MM'. */
+export function previousMonthKey(now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * The wrapped worth putting in front of someone when they open the app,
+ * or null.
+ *
+ * This is the plan's "generated on the 1st" without the push notification:
+ * the same moment, surfaced where they already are rather than on the lock
+ * screen. A notification you cannot send twice has to be timed perfectly;
+ * a card on the home screen just waits.
+ *
+ * Only a period that has *finished* is offered. A wrapped for the month
+ * you are standing in is a half-told story, and offering it on the 3rd
+ * would spend the moment on three sessions.
+ *
+ * Only the period that just ended, too. Opening the app in March should
+ * not produce a queue of every month since you joined, so a wrapped that
+ * went unopened stays in the archive rather than following you around.
+ *
+ * In January the year outranks December — it is the bigger story, and
+ * December is still one tap away in the archive. If the year has already
+ * been seen, December gets its turn.
+ */
+export function wrappedToOffer(
+  climbs: WrappedClimb[],
+  seen: readonly string[],
+  now = new Date(),
+): Period | null {
+  const dismissed = new Set(seen);
+  const hasClimbs = (key: string) => climbs.some(c => c.climbed_on.startsWith(key));
+
+  const offer = (key: string, kind: PeriodKind): Period | null =>
+    !dismissed.has(key) && hasClimbs(key) ? { kind, key } : null;
+
+  // January: last year first, then last December.
+  if (now.getMonth() === 0) {
+    const year = offer(String(now.getFullYear() - 1), 'year');
+    if (year) return year;
+  }
+  return offer(previousMonthKey(now), 'month');
+}
+
 // ─── cards ─────────────────────────────────────────────────────────────────
 
 /** Which story cards this period has enough data to show. */

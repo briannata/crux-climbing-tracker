@@ -18,10 +18,13 @@ import { useAuth } from '@/src/auth-context';
 import { useSession, totalClimbs, formatElapsed } from '@/src/use-session';
 import { MountainScene } from '@/src/mountain-scene';
 import { VenuePicker } from '@/src/venue-picker';
+import { useWrappedPrompt } from '@/src/use-wrapped-prompt';
+import { periodLabel } from '@/src/wrapped';
 
 export default function HomeScreen() {
   const router = useRouter();
   const { theme, palette, scheme } = useTheme();
+  const wrapped = useWrappedPrompt();
   const { profile } = useAuth();
   const { session, start } = useSession();
   const [now, setNow] = useState(Date.now());
@@ -62,6 +65,38 @@ export default function HomeScreen() {
       </View>
 
       <MountainScene palette={palette} scheme={scheme} style={s.scene} />
+
+      {wrapped.offer && (
+        <View style={s.wrapped}>
+          <Pressable
+            style={s.wrappedBody}
+            onPress={() => {
+              // Dismissed on open as well as on ×: having seen it is
+              // what "seen" means, and coming back to a card offering
+              // what you just read is the app forgetting.
+              const key = wrapped.offer!.key;
+              wrapped.dismiss();
+              router.push({ pathname: '/wrapped/[period]', params: { period: key } });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Open your ${periodLabel(wrapped.offer)} wrapped`}
+          >
+            <Text style={s.wrappedKicker}>
+              {wrapped.offer.kind === 'year' ? 'Your year' : 'Your month'} on the wall
+            </Text>
+            <Text style={s.wrappedTitle}>{periodLabel(wrapped.offer)}</Text>
+          </Pressable>
+          <Pressable
+            onPress={wrapped.dismiss}
+            hitSlop={10}
+            style={s.wrappedClose}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss"
+          >
+            <Ionicons name="close" size={16} color={theme.onAccent} />
+          </Pressable>
+        </View>
+      )}
 
       {pending > 0 && !running && (
         <Pressable onPress={() => router.push('/session')} style={s.pending} accessibilityRole="button">
@@ -112,6 +147,19 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
     flex: 1, minHeight: 170, borderRadius: 16,
     borderWidth: 1, borderColor: t.line, overflow: 'hidden',
   } as ViewStyle,
+
+  wrapped: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: t.accent, borderRadius: 14,
+    marginHorizontal: 16, marginBottom: 10, paddingRight: 6,
+  } as ViewStyle,
+  wrappedBody: { flex: 1, paddingVertical: 13, paddingLeft: 16, gap: 1 } as ViewStyle,
+  wrappedKicker: {
+    color: t.onAccent, fontSize: 10, fontWeight: '700',
+    letterSpacing: 1.2, textTransform: 'uppercase', opacity: 0.8,
+  } as TextStyle,
+  wrappedTitle: { color: t.onAccent, fontSize: 17, fontWeight: '800' } as TextStyle,
+  wrappedClose: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' } as ViewStyle,
 
   pending: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
