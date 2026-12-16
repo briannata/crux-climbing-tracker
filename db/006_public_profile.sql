@@ -94,6 +94,14 @@ create policy profiles_read on profiles
 -- stranger may read.
 grant usage on schema public to anonymous;
 
+-- Read only, and said twice. Neon grants a new relation to `authenticated`
+-- by default, which handed out INSERT, UPDATE and DELETE on this view. The
+-- writes happen to fail today because a view over a join is not
+-- auto-updatable — but that is Postgres declining, not us. This view runs
+-- with the owner's rights and does not consult the policies on `profiles`,
+-- so a writable version of it would be a way around row-level security
+-- entirely. Revoke first, then grant exactly what is wanted.
+revoke all on public_profiles from anonymous, authenticated;
 grant select on public_profiles to anonymous, authenticated;
 
 -- Their climbing, still filtered by the climbs policy from 002: auth.uid()

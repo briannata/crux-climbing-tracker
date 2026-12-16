@@ -188,6 +188,34 @@ try {
   const gWrite = await guest('POST', '/public_profiles', { username: 'guest_wrote' }, 'return=representation');
   check('a guest cannot write through the view', gWrite.status >= 400, `status ${gWrite.status}`);
 
+  // Checked in the catalog, not by watching a write fail. Neon grants a new
+  // relation to `authenticated` by default, and this view runs with the
+  // owner's rights without consulting the policies on `profiles` — so a
+  // writable version of it would be a way around row-level security. The
+  // write above happens to fail because a view over a join is not
+  // auto-updatable, which is Postgres declining rather than us refusing.
+  const client0 = new pg.Client({ connectionString: DB, ssl: { rejectUnauthorized: false } });
+  await client0.connect();
+
+  const grants = await client0.query(
+    `select grantee, privilege_type from information_schema.role_table_grants
+       where table_schema = 'public' and table_name = 'public_profiles'
+         and grantee in ('anonymous', 'authenticated')`,
+  );
+  check('the public view is read-only for both API roles',
+    grants.rows.length > 0 && grants.rows.every(r => r.privilege_type === 'SELECT'),
+    grants.rows.map(r => `${r.grantee}:${r.privilege_type}`).join(' '));
+
+  const anonOnTable = await client0.query(
+    `select privilege_type from information_schema.role_table_grants
+       where table_schema = 'public' and table_name = 'profiles' and grantee = 'anonymous'`,
+  );
+  check('a guest has no grant on the profiles table at all',
+    anonOnTable.rows.length === 0,
+    anonOnTable.rows.map(r => r.privilege_type).join(' '));
+
+  await client0.end();
+
   const gSettings = await guest('GET', '/user_settings?select=privacy&limit=1');
   check('a guest cannot read anyone\u2019s settings',
     gSettings.status >= 400 || (Array.isArray(gSettings.json) && gSettings.json.length === 0),
