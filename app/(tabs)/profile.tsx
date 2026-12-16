@@ -11,7 +11,7 @@
 import React, { useMemo } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, RefreshControl, Linking,
-  type ViewStyle, type TextStyle,
+  type ViewStyle, type TextStyle, type ImageStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -19,6 +19,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '@/src/theme-context';
 import { shareProfile, linkFor } from '@/src/share-profile';
+import { isDisplayableAvatar } from '@/src/avatar';
+import { Image } from 'expo-image';
 import { useAuth } from '@/src/auth-context';
 import { useClimbs } from '@/src/use-climbs';
 import { useProfile } from '@/src/use-profile';
@@ -75,7 +77,13 @@ export default function ProfileScreen() {
         }
       >
         <View style={s.head}>
-          <View style={s.avatar}><Text style={s.avatarText}>{initial}</Text></View>
+          <View style={s.avatar}>
+            {isDisplayableAvatar(full?.avatar_url) ? (
+              <Image source={{ uri: full!.avatar_url! }} style={s.avatarImage} contentFit="cover" />
+            ) : (
+              <Text style={s.avatarText}>{initial}</Text>
+            )}
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.name} numberOfLines={1}>{name}</Text>
             {profile?.username && <Text style={s.handle}>@{profile.username}</Text>}
@@ -212,10 +220,11 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
 
   head: { flexDirection: 'row', alignItems: 'center', gap: 13 } as ViewStyle,
   avatar: {
-    width: 62, height: 62, borderRadius: 15, backgroundColor: t.accent,
+    width: 62, height: 62, borderRadius: 15, backgroundColor: t.accent, overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center',
   } as ViewStyle,
   avatarText: { color: t.onAccent, fontSize: 25, fontWeight: '700' } as TextStyle,
+  avatarImage: { width: '100%' as const, height: '100%' as const } as ImageStyle,
   name: { color: t.text, fontSize: 20, fontWeight: '700' } as TextStyle,
   handle: { fontFamily: MONO, color: t.accent, fontSize: 12, marginTop: 2 } as TextStyle,
   pronouns: { color: t.muted, fontSize: 11, marginTop: 3 } as TextStyle,

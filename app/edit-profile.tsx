@@ -16,14 +16,17 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator,
-  KeyboardAvoidingView, Platform, type ViewStyle, type TextStyle,
+  KeyboardAvoidingView, Platform, type ViewStyle, type TextStyle, type ImageStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 
 import { useTheme } from '../src/theme-context.tsx';
 import { useAuth } from '../src/auth-context.tsx';
 import { useProfile } from '../src/use-profile.ts';
+import { useAvatar } from '../src/use-avatar.ts';
+import { isDisplayableAvatar, initialFor } from '../src/avatar.ts';
 import { cmFromFeetInches, feetInchesFromCm, apeInches, formatApe } from '../src/body.ts';
 import { cleanHandle, describeHandleProblem, LINK_LABEL, type LinkKind } from '../src/links.ts';
 
@@ -52,7 +55,8 @@ export default function EditProfileScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const { api, refresh } = useAuth();
-  const { full } = useProfile();
+  const { full, reload: reloadProfile } = useProfile();
+  const avatar = useAvatar(() => void reloadProfile());
   const s = StyleSheet.create(styles(theme));
 
   const [name, setName] = useState('');
@@ -157,6 +161,40 @@ export default function EditProfileScreen() {
               <Text style={s.errorText}>{error}</Text>
             </View>
           )}
+
+          <View style={s.photoRow}>
+            <Pressable
+              onPress={() => void avatar.pick()}
+              disabled={avatar.busy}
+              accessibilityRole="button"
+              accessibilityLabel={full?.avatar_url ? 'Change your photo' : 'Add a photo'}
+              style={s.photo}
+            >
+              {isDisplayableAvatar(full?.avatar_url) ? (
+                <Image source={{ uri: full!.avatar_url! }} style={s.photoImage} contentFit="cover" />
+              ) : (
+                <Text style={s.photoLetter}>
+                  {initialFor(full?.display_name ?? null, full?.username ?? '?')}
+                </Text>
+              )}
+              {avatar.busy ? (
+                <View style={s.photoBusy}><ActivityIndicator size="small" color={theme.onAccent} /></View>
+              ) : null}
+            </Pressable>
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Pressable onPress={() => void avatar.pick()} disabled={avatar.busy} accessibilityRole="button">
+                <Text style={s.photoAction}>
+                  {isDisplayableAvatar(full?.avatar_url) ? 'Change photo' : 'Add a photo'}
+                </Text>
+              </Pressable>
+              {isDisplayableAvatar(full?.avatar_url) ? (
+                <Pressable onPress={() => void avatar.remove()} disabled={avatar.busy} accessibilityRole="button">
+                  <Text style={s.photoRemove}>Remove</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+          {avatar.error ? <Text style={s.photoProblem}>{avatar.error}</Text> : null}
 
           <View>
             <Text style={s.label}>Name</Text>
@@ -287,6 +325,21 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
     paddingHorizontal: 11, paddingVertical: 10, fontSize: 13, color: t.text,
   } as TextStyle,
   multiline: { minHeight: 76, textAlignVertical: 'top' } as TextStyle,
+
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 14 } as ViewStyle,
+  photo: {
+    width: 68, height: 68, borderRadius: 34, backgroundColor: t.accent,
+    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+  } as ViewStyle,
+  photoImage: { width: '100%' as const, height: '100%' as const } as ImageStyle,
+  photoLetter: { color: t.onAccent, fontSize: 26, fontWeight: '700' } as TextStyle,
+  photoBusy: {
+    position: 'absolute', left: 0, top: 0, right: 0, bottom: 0,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent,
+  } as ViewStyle,
+  photoAction: { color: t.accent, fontSize: 13, fontWeight: '700' } as TextStyle,
+  photoRemove: { color: t.muted, fontSize: 12 } as TextStyle,
+  photoProblem: { color: t.body, fontSize: 12, lineHeight: 17 } as TextStyle,
 
   measure: { flexDirection: 'row', gap: 8 } as ViewStyle,
   unit: {

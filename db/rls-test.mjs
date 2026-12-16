@@ -253,6 +253,39 @@ try {
   check('the climbing section can be switched off', offView.json?.[0]?.shows_stats === false,
     JSON.stringify(offView.json?.[0]));
 
+  // ─── Avatars (008) ───────────────────────────────────────────────────────
+  // The shape and size constraints have to refuse over REST, not only in
+  // psql, and the 'photo' section has to hide the column like any other.
+  const okAvatar = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQ==';
+  const setAvatar = await a('PATCH', `/profiles?user_id=eq.${A.id}`,
+    { avatar_url: okAvatar }, 'return=representation');
+  check('an avatar can be saved', setAvatar.status === 200 && setAvatar.json?.[0]?.avatar_url === okAvatar,
+    `status ${setAvatar.status}`);
+
+  for (const [label, value] of [
+    ['an svg', 'data:image/svg+xml;base64,PHN2Zz4='],
+    ['a gif', 'data:image/gif;base64,R0lGODlh'],
+    ['a plain http url', 'http://example.com/a.jpg'],
+    ['a file path', 'file:///tmp/a.jpg'],
+    ['a bare string', 'not-an-image'],
+  ]) {
+    const bad = await a('PATCH', `/profiles?user_id=eq.${A.id}`, { avatar_url: value }, 'return=representation');
+    check(`${label} is refused as an avatar`, bad.status === 400, `status ${bad.status}`);
+  }
+  const tooBig = await a('PATCH', `/profiles?user_id=eq.${A.id}`,
+    { avatar_url: 'data:image/jpeg;base64,' + 'A'.repeat(300001) }, 'return=representation');
+  check('an oversized avatar is refused', tooBig.status === 400, `status ${tooBig.status}`);
+
+  const shownPhoto = await guest('GET', `/public_profiles?select=avatar_url&username=eq.${A.username}`);
+  check('a guest sees the avatar by default', shownPhoto.json?.[0]?.avatar_url === okAvatar);
+
+  await a('POST', '/user_settings?on_conflict=user_id',
+    { user_id: A.id, privacy: { photo: 'private' } },
+    'return=representation,resolution=merge-duplicates');
+  const hiddenPhoto = await guest('GET', `/public_profiles?select=avatar_url&username=eq.${A.username}`);
+  check('hiding the photo nulls it in the response', hiddenPhoto.json?.[0]?.avatar_url === null,
+    JSON.stringify(hiddenPhoto.json?.[0])?.slice(0, 60));
+
   const defaults = await a('GET', `/user_settings?select=default_visibility&user_id=eq.${A.id}`);
   check('a new account keeps new climbs off the public page by default',
     defaults.json?.[0]?.default_visibility === 'friends',

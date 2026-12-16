@@ -20,10 +20,12 @@ export type FullProfile = {
   instagram: string | null;
   kilter: string | null;
   tension: string | null;
+  /** An https URL or a small data:image URI. See db/008_avatar.sql. */
+  avatar_url: string | null;
 };
 
 export const PROFILE_FIELDS =
-  'user_id,username,display_name,bio,pronouns,height_cm,wingspan_cm,instagram,kilter,tension';
+  'user_id,username,display_name,bio,pronouns,height_cm,wingspan_cm,instagram,kilter,tension,avatar_url';
 
 export function useProfile() {
   const { user, api } = useAuth();

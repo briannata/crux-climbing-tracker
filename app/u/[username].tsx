@@ -14,15 +14,17 @@
 import React, { useMemo } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator, Linking,
-  type ViewStyle, type TextStyle,
+  type ViewStyle, type TextStyle, type ImageStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 
 import { useTheme } from '../../src/theme-context.tsx';
 import { usePublicProfile } from '../../src/use-public-profile.ts';
 import { isBare } from '../../src/public-profile.ts';
+import { isDisplayableAvatar, initialFor } from '../../src/avatar.ts';
 import { summarise, gradeSections } from '../../src/stats.ts';
 import { formatHeight, formatApe, apeInches } from '../../src/body.ts';
 import { linkUrl, LINK_LABEL, type LinkKind } from '../../src/links.ts';
@@ -80,14 +82,23 @@ export default function PublicProfileScreen() {
   }
 
   const name = profile.display_name?.trim() || `@${profile.username}`;
-  const initial = (profile.display_name?.trim() || profile.username).slice(0, 1).toUpperCase();
+  const initial = initialFor(profile.display_name, profile.username);
 
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
       <Bar theme={theme} onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40, gap: 18 }}>
         <View style={s.head}>
-          <View style={s.avatar}><Text style={s.avatarLetter}>{initial}</Text></View>
+          <View style={s.avatar}>
+            {/* Null when there is no photo AND when the photo is hidden —
+                006 nulls the column in the view, so this screen cannot
+                tell the two apart, which is the point. */}
+            {isDisplayableAvatar(profile.avatar_url) ? (
+              <Image source={{ uri: profile.avatar_url }} style={s.avatarImage} contentFit="cover" />
+            ) : (
+              <Text style={s.avatarLetter}>{initial}</Text>
+            )}
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.name} numberOfLines={1}>{name}</Text>
             <Text style={s.handle}>@{profile.username}</Text>
@@ -193,10 +204,11 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
 
   head: { flexDirection: 'row', alignItems: 'center', gap: 13 } as ViewStyle,
   avatar: {
-    width: 58, height: 58, borderRadius: 29, backgroundColor: t.surface,
+    width: 58, height: 58, borderRadius: 29, backgroundColor: t.surface, overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center',
   } as ViewStyle,
   avatarLetter: { color: t.accent, fontSize: 22, fontWeight: '700' } as TextStyle,
+  avatarImage: { width: '100%' as const, height: '100%' as const } as ImageStyle,
   name: { color: t.text, fontSize: 19, fontWeight: '700' } as TextStyle,
   handle: { fontFamily: MONO, fontSize: 12, color: t.muted, marginTop: 1 } as TextStyle,
   pronouns: { fontFamily: MONO, fontSize: 11, color: t.muted, marginTop: 3 } as TextStyle,

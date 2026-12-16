@@ -17,6 +17,10 @@ import {
 } from './public-profile.ts';
 import { tallyRows } from './use-session.ts';
 import {
+  isAvatarUri, isDisplayableAvatar, dataUri, imageBytes, formatBytes,
+  avatarProblem, initialFor, MAX_AVATAR_CHARS,
+} from './avatar.ts';
+import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
   modifiersFor, formatGrade, parseGrade,
 } from './grades.ts';
@@ -468,6 +472,51 @@ check('a tallied climb carries the visibility it was given', made[0]?.visibility
 const fallback = tallyRows(tally as never, 'user-1', null);
 check('a tallied climb defaults to the database default, not public',
   fallback[0]?.visibility === 'friends', String(fallback[0]?.visibility));
+
+// ─── Avatars ───────────────────────────────────────────────────────────────
+// isAvatarUri has to agree with the avatar_shape constraint in
+// db/008_avatar.sql. If this one is looser, a write the app thinks is fine
+// is rejected by the database after the climber has already waited for it.
+console.log('\n— avatars —');
+
+const jpeg = dataUri('/9j/4AAQSkZJRgABAQAAAQ==');
+check('a jpeg data uri is accepted', isAvatarUri(jpeg), jpeg.slice(0, 32));
+check('png is accepted', isAvatarUri(dataUri('iVBORw0KGgo=', 'image/png')));
+check('webp is accepted', isAvatarUri(dataUri('UklGRgA=', 'image/webp')));
+check('gif is not', !isAvatarUri(dataUri('R0lGODlh', 'image/gif')));
+check('svg is not', !isAvatarUri(dataUri('PHN2Zz4=', 'image/svg+xml')));
+check('a bare base64 string is not a uri', !isAvatarUri('/9j/4AAQSkZJRg=='));
+check('an http url is not a data uri', !isAvatarUri('https://example.com/a.jpg'));
+check('an empty payload is rejected', !isAvatarUri('data:image/jpeg;base64,'));
+check('whitespace in the payload is rejected', !isAvatarUri('data:image/jpeg;base64,AA AA'));
+check('null is not a uri', !isAvatarUri(null));
+
+// The column takes either shape, because an avatar may one day be a URL
+// into a bucket without the column type changing.
+check('a data uri is displayable', isDisplayableAvatar(jpeg));
+check('an https url is displayable', isDisplayableAvatar('https://example.com/a.jpg'));
+check('plain http is not', !isDisplayableAvatar('http://example.com/a.jpg'));
+check('a file path is not', !isDisplayableAvatar('file:///a.jpg'));
+check('nothing is not displayable', !isDisplayableAvatar(null));
+
+check('four base64 characters are three bytes', imageBytes('data:image/jpeg;base64,AAAA') === 3);
+check('one pad byte is counted', imageBytes('data:image/jpeg;base64,AAA=') === 2);
+check('two pad bytes are counted', imageBytes('data:image/jpeg;base64,AA==') === 1);
+check('kilobytes read as kilobytes', formatBytes(2_500) === '3 KB', formatBytes(2_500));
+check('megabytes read as megabytes', formatBytes(2_500_000) === '2.5 MB', formatBytes(2_500_000));
+
+check('a good avatar has no problem', avatarProblem(jpeg) === null);
+check('a bad format is named as a format problem',
+  (avatarProblem(dataUri('AAAA', 'image/gif')) ?? '').includes('format'));
+const huge = dataUri('A'.repeat(MAX_AVATAR_CHARS));
+// The message has to carry the size — "too big" with no number leaves
+// someone guessing how much smaller is small enough.
+check('an oversized avatar is refused', avatarProblem(huge) !== null);
+check('and the refusal says how big it was', /\d/.test(avatarProblem(huge) ?? ''), avatarProblem(huge) ?? '');
+
+check('the initial comes from the name', initialFor('Brianna', 'bri') === 'B');
+check('a blank name falls back to the handle', initialFor('   ', 'bri') === 'B');
+check('a missing name falls back to the handle', initialFor(null, 'zed') === 'Z');
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
