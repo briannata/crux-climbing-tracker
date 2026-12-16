@@ -54,6 +54,9 @@ function Gate() {
       <Stack.Screen name="history" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="u/[username]" />
+      <Stack.Screen name="wrapped" />
+      {/* Full-screen: the cards are the whole surface, so no header. */}
+      <Stack.Screen name="wrapped/[period]" options={{ presentation: 'fullScreenModal' }} />
       <Stack.Screen name="session" />
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="claim-username" />

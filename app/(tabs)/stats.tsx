@@ -159,10 +159,26 @@ export default function StatsScreen() {
         )}
 
         <View>
-          <Text style={s.sectionLabel}>Last 12 months</Text>
+          <View style={s.monthsHead}>
+            <Text style={s.sectionLabel}>Last 12 months</Text>
+            <Pressable
+              onPress={() => router.push('/wrapped')}
+              accessibilityRole="button"
+              accessibilityLabel="All wrapped"
+            >
+              <Text style={s.allWrapped}>All wrapped</Text>
+            </Pressable>
+          </View>
           <View style={s.chart}>
             {months.map(m => (
-              <View key={m.month} style={s.chartCol}>
+              <Pressable
+                key={m.month}
+                onPress={() => m.climbs > 0 && router.push({ pathname: '/wrapped/[period]', params: { period: m.month } })}
+                disabled={m.climbs === 0}
+                accessibilityRole="button"
+                accessibilityLabel={`${m.label} wrapped`}
+                style={s.chartCol}
+              >
                 <Text style={s.chartValue}>{m.climbs || ''}</Text>
                 <View
                   style={[
@@ -174,7 +190,7 @@ export default function StatsScreen() {
                   ]}
                 />
                 <Text style={s.chartLabel}>{m.label}</Text>
-              </View>
+              </Pressable>
             ))}
           </View>
         </View>
@@ -229,6 +245,8 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   statValue: { fontFamily: MONO, color: t.text, fontSize: 20, fontWeight: '700' } as TextStyle,
   statLabel: { fontFamily: MONO, fontSize: 9, letterSpacing: 1.1, textTransform: 'uppercase', color: t.muted } as TextStyle,
 
+  monthsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' } as ViewStyle,
+  allWrapped: { color: t.accent, fontSize: 12, fontWeight: '700' } as TextStyle,
   sectionLabel: { fontFamily: MONO, fontSize: 10, letterSpacing: 1.6, textTransform: 'uppercase', color: t.muted, marginBottom: 8 } as TextStyle,
 
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 9 } as ViewStyle,

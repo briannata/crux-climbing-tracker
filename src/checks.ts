@@ -17,6 +17,11 @@ import {
 } from './public-profile.ts';
 import { tallyRows } from './use-session.ts';
 import {
+  parsePeriod, periodLabel, periodShort, inPeriod, allWrapped, wrappedFor,
+  archive, cardsFor, shareText, buildGyms, buildSetters, buildGrades,
+  type WrappedClimb,
+} from './wrapped.ts';
+import {
   isAvatarUri, isDisplayableAvatar, dataUri, imageBytes, formatBytes,
   avatarProblem, initialFor, MAX_AVATAR_CHARS,
 } from './avatar.ts';
@@ -517,6 +522,110 @@ check('and the refusal says how big it was', /\d/.test(avatarProblem(huge) ?? ''
 check('the initial comes from the name', initialFor('Brianna', 'bri') === 'B');
 check('a blank name falls back to the handle', initialFor('   ', 'bri') === 'B');
 check('a missing name falls back to the handle', initialFor(null, 'zed') === 'Z');
+
+// ─── Wrapped ───────────────────────────────────────────────────────────────
+console.log('\n— wrapped —');
+
+check('a month key parses as a month', parsePeriod('2026-07')?.kind === 'month');
+check('a year key parses as a year', parsePeriod('2026')?.kind === 'year');
+check('month 13 is not a period', parsePeriod('2026-13') === null);
+check('month 00 is not a period', parsePeriod('2026-00') === null);
+check('a full date is not a period', parsePeriod('2026-07-04') === null);
+check('nonsense is not a period', parsePeriod('july') === null);
+check('nothing is not a period', parsePeriod(null) === null);
+check('a month reads as a name and year', periodLabel({ kind: 'month', key: '2026-07' }) === 'July 2026');
+check('a year reads as itself', periodLabel({ kind: 'year', key: '2026' }) === '2026');
+check('a month shortens to three letters', periodShort({ kind: 'month', key: '2026-07' }) === 'JUL');
+check('a day inside the month is in it', inPeriod('2026-07-04', { kind: 'month', key: '2026-07' }));
+check('a day in the next month is not', !inPeriod('2026-08-01', { kind: 'month', key: '2026-07' }));
+check('a day inside the year is in it', inPeriod('2026-12-31', { kind: 'year', key: '2026' }));
+
+const wc = (
+  day: string, base: string, opts: Partial<WrappedClimb> = {},
+): WrappedClimb => ({
+  id: day + base + (opts.setter ?? '') + (opts.venue_id ?? '') + String(opts.count ?? 1),
+  discipline: 'boulder', grade_base: base, grade_mod: null, sent: true, count: 1,
+  detailed: false, route_name: null, attempts: null, climbed_on: day, starred: false,
+  ...opts,
+});
+
+const gymNames = new Map([['g1', 'Seattle Bouldering Project'], ['g2', 'Vertical World']]);
+const log: WrappedClimb[] = [
+  wc('2026-07-04', 'V4', { venue_id: 'g1', setter: 'Ana', count: 3 }),
+  wc('2026-07-04', 'V6', { venue_id: 'g1', setter: 'Ana' }),
+  wc('2026-07-11', 'V5', { venue_id: 'g1', setter: 'Bo', attempts: 4, sent: false }),
+  wc('2026-07-20', 'V2', { venue_id: 'g2', setter: 'Bo', count: 2 }),
+  wc('2026-08-02', 'V7', { venue_id: 'g1', setter: 'Ana' }),
+  wc('2025-11-09', 'V3', { venue_id: 'g2' }),
+];
+
+const july = wrappedFor(log, '2026-07', gymNames)!;
+check('a month is found by its key', july?.label === 'July 2026');
+// A row is not a climb: the V4 row carries count 3.
+check('sends sum the count, not the rows', july.sends === 6, String(july.sends));
+// 3 + 1 + max(4 attempts, 1) + 2 = 10
+check('an explicit attempt count beats the row count', july.tries === 10, String(july.tries));
+check('misses are tries less sends', july.misses === 4, String(july.misses));
+check('the send rate is a whole percent', july.rate === 60, String(july.rate));
+check('a session is a distinct day', july.sessions === 3, String(july.sessions));
+check('the hardest send is the hardest sent', july.hardBoulder === 'V6', july.hardBoulder ?? '—');
+// The V5 was never sent. A pyramid that counts it is flattering nonsense.
+check('an unsent harder climb is not your hardest', july.hardBoulder !== 'V5');
+
+check('a visit is one day at one gym', july.topGym?.visits === 2, String(july.topGym?.visits));
+check('the busiest gym leads', july.topGym?.name === 'Seattle Bouldering Project');
+check('the quietest gym is named too', july.leastGym?.name === 'Vertical World');
+check('visits total across gyms', july.visits === 3, String(july.visits));
+check('the most-sent setter leads', july.setMost?.name === 'Ana', july.setMost?.name ?? '—');
+// Bo's only July send is the pair of V2s; the V5 was an attempt.
+check('only sends count towards a setter', july.setLeast?.sends === 2, String(july.setLeast?.sends));
+
+const aug = wrappedFor(log, '2026-08', gymNames)!;
+check('a new high point says so', aug.progressLine.includes('new high point'), aug.progressLine);
+// July beat the V3 from 2025, so it is a new high point too. The case
+// worth pinning is the other one: a month that does not clear the bar.
+const flat = [wc('2026-01-05', 'V5'), wc('2026-02-05', 'V4')];
+check('a month that does not clear the bar says so plainly',
+  wrappedFor(flat, '2026-02')!.progressLine.includes('base month'),
+  wrappedFor(flat, '2026-02')!.progressLine);
+check('and the month that set it does not call itself that',
+  !wrappedFor(flat, '2026-02')!.progressLine.includes('new high point'));
+
+const year = wrappedFor(log, '2026', gymNames)!;
+check('a year gathers its months', year.sends === 7, String(year.sends));
+check('a year draws twelve bars', year.months?.length === 12, String(year.months?.length));
+check('the biggest month wins', year.bestMonth?.short === 'JUL', year.bestMonth?.short ?? '—');
+// The year must not be beaten by its own months, or no ceiling reads as new.
+check('a year is measured against the years before it',
+  year.progressLine.includes('new high point'), year.progressLine);
+
+const arch = archive(log, gymNames);
+check('the archive lists a year per year', arch.length === 2, String(arch.length));
+check('newest year first', arch[0].year.key === '2026', arch[0].year.key);
+check('a year carries its months', arch[0].months.length === 2, String(arch[0].months.length));
+check('newest month first', arch[0].months[0].key === '2026-08', arch[0].months[0].key);
+check('an empty month is never listed',
+  !arch.some(a => a.months.some(m => m.sends === 0 && m.tries === 0)));
+
+check('a month shows no months card', !cardsFor(july).includes('months'));
+check('a year does', cardsFor(year).includes('months'));
+check('every run ends on the summary', cardsFor(july).at(-1) === 'summary');
+check('a card is never shown twice', new Set(cardsFor(year)).size === cardsFor(year).length);
+check('the share text names the period', shareText(july).startsWith('July 2026'));
+check('and carries the home wall', shareText(july).includes('Seattle Bouldering Project'));
+
+// A log with nothing in it must not throw or invent a period.
+check('an empty log has no wrapped', allWrapped([]).length === 0);
+check('an empty log has no archive', archive([]).length === 0);
+check('a gym with no name is skipped', buildGyms([wc('2026-07-04', 'V1', { venue_id: 'ghost' })], gymNames).length === 0);
+check('an unnamed setter is skipped', buildSetters([wc('2026-07-04', 'V1', { setter: '  ' })]).length === 0);
+check('the grade chart stops at six bars',
+  buildGrades(['V1','V2','V3','V4','V5','V6','V7','V8'].map(g => wc('2026-07-04', g))).grades.length === 6);
+check('and keeps the hardest six',
+  buildGrades(['V1','V2','V3','V4','V5','V6','V7','V8'].map(g => wc('2026-07-04', g)))
+    .grades.at(-1)?.grade === 'V8');
+check('ropes label the chart when there are no boulders',
+  buildGrades([wc('2026-07-04', '5.11', { discipline: 'lead' })]).systemLabel === 'Route');
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

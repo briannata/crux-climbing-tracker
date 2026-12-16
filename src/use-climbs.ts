@@ -10,7 +10,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from './auth-context.tsx';
-import type { ClimbRow, SessionRow } from './stats.ts';
+import type { SessionRow } from './stats.ts';
+import type { WrappedClimb } from './wrapped.ts';
 
 /**
  * Enough for years of climbing, and a hard stop rather than a silent
@@ -19,12 +20,20 @@ import type { ClimbRow, SessionRow } from './stats.ts';
  */
 const CAP = 2000;
 
+/**
+ * `count` is quoted on purpose, and must stay quoted.
+ *
+ * PostgREST reads a bare `count` in a select list as the aggregate
+ * function, not as our column, and answers 1 for every row — no error, no
+ * warning, just a column of ones. Every tally row then counts as a single
+ * climb, so "6 V0s" reads as one. Quoting it names the column.
+ */
 const FIELDS =
-  'id,discipline,grade_base,grade_mod,sent,count,detailed,route_name,attempts,climbed_on,starred,visibility';
+  'id,discipline,grade_base,grade_mod,sent,"count",detailed,route_name,attempts,climbed_on,starred,visibility,venue_id,setter';
 
 export function useClimbs() {
   const { user, api } = useAuth();
-  const [rows, setRows] = useState<ClimbRow[] | null>(null);
+  const [rows, setRows] = useState<WrappedClimb[] | null>(null);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -38,7 +47,7 @@ export function useClimbs() {
       // Fetched together so the session count and the climbs it counts
       // come from the same moment.
       const [data, visits] = await Promise.all([
-        api.select<ClimbRow>('climbs', {
+        api.select<WrappedClimb>('climbs', {
           select: FIELDS,
           where: { user_id: `eq.${user.id}` },
           order: 'climbed_on.desc',

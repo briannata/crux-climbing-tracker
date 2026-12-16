@@ -7,8 +7,16 @@ import type { ClimbRow } from './stats.ts';
 export type PublicState = 'loading' | 'found' | 'missing' | 'failed';
 
 /** The same columns the owner's own screens read, so the maths matches. */
+/**
+ * `count` is quoted on purpose, and must stay quoted.
+ *
+ * PostgREST reads a bare `count` in a select list as the aggregate
+ * function, not as our column, and answers 1 for every row — no error, no
+ * warning, just a column of ones. Every tally row then counts as a single
+ * climb, so "6 V0s" reads as one. Quoting it names the column.
+ */
 const CLIMB_FIELDS =
-  'id,discipline,grade_base,grade_mod,sent,count,detailed,starred,route_name,attempts,climbed_on';
+  'id,discipline,grade_base,grade_mod,sent,"count",detailed,starred,route_name,attempts,climbed_on';
 
 /**
  * A profile by username, read exactly as a stranger would read it.

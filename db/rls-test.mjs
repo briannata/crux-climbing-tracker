@@ -253,6 +253,24 @@ try {
   check('the climbing section can be switched off', offView.json?.[0]?.shows_stats === false,
     JSON.stringify(offView.json?.[0]));
 
+  // ─── The count column (not the aggregate) ────────────────────────────────
+  // A bare `count` in a select list is parsed by PostgREST as the aggregate
+  // function and comes back as 1 for every row — silently, with a 200. That
+  // made every tally row count as a single climb. Quoting names the column.
+  // This asserts the behaviour rather than the spelling, so it still fails
+  // if a future PostgREST changes its mind.
+  const tally = await a('POST', '/climbs',
+    { user_id: A.id, discipline: 'boulder', grade_base: 'V2', detailed: false, sent: true, count: 5 },
+    'return=representation');
+  check('a tally row of five saves as five', tally.json?.[0]?.count === 5, `count ${tally.json?.[0]?.count}`);
+
+  const bare = await a('GET', `/climbs?select=id,count&user_id=eq.${A.id}&limit=1`);
+  check('a bare count in a select is the aggregate, not the column',
+    bare.json?.[0]?.count === 1, `got ${bare.json?.[0]?.count}`);
+
+  const quoted = await a('GET', `/climbs?select=id,"count"&user_id=eq.${A.id}&order=count.desc&limit=1`);
+  check('a quoted count is the column', quoted.json?.[0]?.count === 5, `got ${quoted.json?.[0]?.count}`);
+
   // ─── Avatars (008) ───────────────────────────────────────────────────────
   // The shape and size constraints have to refuse over REST, not only in
   // psql, and the 'photo' section has to hide the column like any other.
