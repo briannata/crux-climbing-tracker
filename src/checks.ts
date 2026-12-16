@@ -19,6 +19,7 @@ import { tallyRows } from './use-session.ts';
 import {
   parsePeriod, periodLabel, periodShort, inPeriod, allWrapped, wrappedFor,
   archive, cardsFor, shareText, buildGyms, buildSetters, buildGrades,
+  tiedEnds, nameList,
   type WrappedClimb,
 } from './wrapped.ts';
 import {
@@ -576,9 +577,9 @@ check('a visit is one day at one gym', july.topGym?.visits === 2, String(july.to
 check('the busiest gym leads', july.topGym?.name === 'Seattle Bouldering Project');
 check('the quietest gym is named too', july.leastGym?.name === 'Vertical World');
 check('visits total across gyms', july.visits === 3, String(july.visits));
-check('the most-sent setter leads', july.setMost?.name === 'Ana', july.setMost?.name ?? '—');
+check('the most-sent setter leads', july.setMost[0]?.name === 'Ana', july.setMost[0]?.name ?? '—');
 // Bo's only July send is the pair of V2s; the V5 was an attempt.
-check('only sends count towards a setter', july.setLeast?.sends === 2, String(july.setLeast?.sends));
+check('only sends count towards a setter', july.setLeast[0]?.sends === 2, String(july.setLeast[0]?.sends));
 
 const aug = wrappedFor(log, '2026-08', gymNames)!;
 check('a new high point says so', aug.progressLine.includes('new high point'), aug.progressLine);
@@ -603,11 +604,44 @@ check('a year is measured against the years before it',
 // least, and the copy must not imply one.
 const oneSetter = wrappedFor([wc('2026-03-01', 'V3', { setter: 'Ana' })], '2026-03')!;
 check('one setter is named as the most sent', oneSetter.setterHeadline === 'Most sent setter', oneSetter.setterHeadline);
-check('and no least-sent is promised', oneSetter.setLeast === null);
+check('and no least-sent is promised', oneSetter.setLeast.length === 0);
 check('the note says why', oneSetter.setterNote.includes('no least-sent'), oneSetter.setterNote);
 check('two setters are named most and least sent',
   july.setterHeadline === 'Most sent, and least sent', july.setterHeadline);
-check('and both ends are filled', july.setMost !== null && july.setLeast !== null);
+check('and both ends are filled', july.setMost.length > 0 && july.setLeast.length > 0);
+
+// Ties were being thrown away: taking the first and last of a sorted list
+// names one person and silently drops whoever matched them.
+const tieLog = [
+  wc('2026-05-04', 'V3', { setter: 'Ana', count: 5 }),
+  wc('2026-05-05', 'V3', { setter: 'Bo', count: 5 }),
+  wc('2026-05-06', 'V3', { setter: 'Cass', count: 1 }),
+];
+const tied = wrappedFor(tieLog, '2026-05')!;
+check('everyone level at the top is named', tied.setMost.length === 2, String(tied.setMost.length));
+check('in a stable order', tied.setMost.map(x => x.name).join(',') === 'Ana,Bo', tied.setMost.map(x => x.name).join(','));
+check('and the single bottom is still one', tied.setLeast.length === 1 && tied.setLeast[0].name === 'Cass');
+check('tied setters share one count', tied.setMost[0].sends === 5 && tied.setMost[1].sends === 5);
+check('a tie reads as a list', nameList(tied.setMost) === 'Ana and Bo', nameList(tied.setMost));
+check('three read with commas and an and',
+  nameList([{ name: 'Ana', sends: 1 }, { name: 'Bo', sends: 1 }, { name: 'Cass', sends: 1 }])
+    === 'Ana, Bo and Cass');
+check('the share text names every tied setter', shareText(tied).includes('Most sent setters: Ana and Bo (5)'),
+  shareText(tied).split('\n').find(l => l.startsWith('Most sent')) ?? '—');
+check('and the single least sent, with its count',
+  shareText(tied).includes('Least sent setter: Cass (1)'));
+
+// When every setter is level there is no bottom worth naming — the same
+// people cannot be both the most and the least sent.
+const allSquare = wrappedFor([
+  wc('2026-06-01', 'V3', { setter: 'Ana', count: 4 }),
+  wc('2026-06-02', 'V3', { setter: 'Bo', count: 4 }),
+], '2026-06')!;
+check('all level means one group', allSquare.setMost.length === 2 && allSquare.setLeast.length === 0);
+check('and the copy says so', allSquare.setterHeadline === 'All square', allSquare.setterHeadline);
+check('with the count they share', allSquare.setterNote.includes('all on 4'), allSquare.setterNote);
+check('tiedEnds on nothing is empty', tiedEnds([]).most.length === 0 && tiedEnds([]).least.length === 0);
+check('nameList on nothing is empty', nameList([]) === '');
 
 const arch = archive(log, gymNames);
 check('the archive lists a year per year', arch.length === 2, String(arch.length));

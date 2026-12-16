@@ -23,7 +23,8 @@ import { useClimbs } from '../../src/use-climbs.ts';
 import { useVenues } from '../../src/use-venues.ts';
 import {
   cardsFor, shareText, wrappedFor, parsePeriod,
-  type Wrapped, type WrappedCard,
+  nameList,
+  type Wrapped, type WrappedCard, type SetterStat,
 } from '../../src/wrapped.ts';
 
 /** Session dots stop being readable past a month's worth. */
@@ -423,32 +424,49 @@ function Setters({ m, z, theme }: CardProps) {
         {m.setterHeadline}
       </Text>
 
-      {!!m.setMost && (
-        <View style={s.setterCard}>
-          <View style={[s.avatar, { width: av, height: av }]}>
-            <Text style={s.avatarText}>{initials(m.setMost.name)}</Text>
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.panelKicker}>Most sent</Text>
-            <Text style={s.setterName} numberOfLines={1}>{m.setMost.name}</Text>
-            <Text style={s.meta}>{m.setMost.sends} send{m.setMost.sends === 1 ? '' : 's'}</Text>
-          </View>
-        </View>
+      {m.setMost.length > 0 && (
+        <SetterGroup group={m.setMost} kicker="Most sent" av={av} theme={theme} />
       )}
 
-      {!!m.setLeast && (
-        <View style={s.setterCardDim}>
-          <View style={[s.avatarDim, { width: av, height: av }]}>
-            <Text style={s.avatarTextDim}>{initials(m.setLeast.name)}</Text>
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.panelKickerDim}>Least sent</Text>
-            <Text style={s.setterNameSm} numberOfLines={1}>{m.setLeast.name}</Text>
-            <Text style={s.meta}>{m.setLeast.sends} send{m.setLeast.sends === 1 ? '' : 's'}</Text>
-          </View>
-        </View>
+      {m.setLeast.length > 0 && (
+        <SetterGroup group={m.setLeast} kicker="Least sent" av={av} theme={theme} dim />
       )}
     </Card>
+  );
+}
+
+/**
+ * One end of the setter list — everyone level there, not just the first.
+ *
+ * Tied setters share a count by definition, so the number is said once
+ * for the group rather than repeated against each name. The avatar shows
+ * how many are tied when there is more than one, because two sets of
+ * initials in one circle is a smudge.
+ */
+function SetterGroup({ group, kicker, av, theme, dim }: {
+  group: SetterStat[]; kicker: string; av: number; theme: Theme; dim?: boolean;
+}) {
+  const s = StyleSheet.create(styles(theme));
+  const tied = group.length > 1;
+  return (
+    <View style={dim ? s.setterCardDim : s.setterCard}>
+      <View style={[dim ? s.avatarDim : s.avatar, { width: av, height: av }]}>
+        <Text style={dim ? s.avatarTextDim : s.avatarText}>
+          {tied ? group.length : initials(group[0].name)}
+        </Text>
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={dim ? s.panelKickerDim : s.panelKicker}>
+          {kicker}{tied ? ` · ${group.length} level` : ''}
+        </Text>
+        <Text style={dim ? s.setterNameSm : s.setterName} numberOfLines={2}>
+          {nameList(group)}
+        </Text>
+        <Text style={s.meta}>
+          {group[0].sends} send{group[0].sends === 1 ? '' : 's'}{tied ? ' each' : ''}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -513,8 +531,18 @@ function Summary({ m, z, theme }: CardProps) {
   if (m.bestMonth) rows.push({ label: 'Biggest month', value: `${m.bestMonth.short} · ${m.bestMonth.sends}` });
   if (m.gymCount) rows.push({ label: 'Gyms · visits', value: `${m.gymCount} · ${m.visits}` });
   if (m.topGym) rows.push({ label: 'Home wall', value: m.topGym.name });
-  if (m.setMost) rows.push({ label: 'Most sent setter', value: `${m.setMost.name} · ${m.setMost.sends}` });
-  if (m.setLeast) rows.push({ label: 'Least sent setter', value: `${m.setLeast.name} · ${m.setLeast.sends}` });
+  if (m.setMost.length > 0) {
+    rows.push({
+      label: m.setMost.length > 1 ? 'Most sent setters' : 'Most sent setter',
+      value: `${nameList(m.setMost)} · ${m.setMost[0].sends}`,
+    });
+  }
+  if (m.setLeast.length > 0) {
+    rows.push({
+      label: m.setLeast.length > 1 ? 'Least sent setters' : 'Least sent setter',
+      value: `${nameList(m.setLeast)} · ${m.setLeast[0].sends}`,
+    });
+  }
 
   return (
     <View style={s.summaryOuter}>

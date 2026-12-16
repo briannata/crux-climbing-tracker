@@ -132,6 +132,34 @@ export function buildSetters(sent: WrappedClimb[]): SetterStat[] {
     .sort((a, b) => b.sends - a.sends || a.name.localeCompare(b.name));
 }
 
+/**
+ * Everyone level at the top of a setter list, and everyone level at the
+ * bottom.
+ *
+ * Ties are common and were being thrown away: taking the first and last
+ * of a sorted list names one person and silently drops whoever matched
+ * them. With small numbers — a quiet month, two setters on four sends
+ * each — that is most of the time.
+ *
+ * When every setter is level there is no bottom to name. "Most sent" and
+ * "least sent" listing the same people says nothing, so the bottom comes
+ * back empty and the card shows one group.
+ */
+export function tiedEnds(setters: SetterStat[]): { most: SetterStat[]; least: SetterStat[] } {
+  if (setters.length === 0) return { most: [], least: [] };
+  const top = setters[0].sends;
+  const bottom = setters[setters.length - 1].sends;
+  const most = setters.filter(s => s.sends === top);
+  return { most, least: top === bottom ? [] : setters.filter(s => s.sends === bottom) };
+}
+
+/** 'Ana', 'Ana and Bo', 'Ana, Bo and Cass'. */
+export function nameList(setters: SetterStat[]): string {
+  const names = setters.map(s => s.name);
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** Grade bars for the chart — boulders if there are any, else ropes. */
 export function buildGrades(sent: WrappedClimb[]): { grades: GradeBar[]; systemLabel: string } {
   const boulders = sent.filter(c => c.discipline === 'boulder');
@@ -207,10 +235,19 @@ function progressLine(
 
 function setterCopy(setters: SetterStat[], taggedSends: number) {
   if (setters.length === 0) return { headline: '', note: '' };
+  const { most, least } = tiedEnds(setters);
+
   if (setters.length === 1) {
     return {
       headline: 'Most sent setter',
       note: `Only ${setters[0].name} got tagged, so there is no least-sent to name.`,
+    };
+  }
+  // Everyone level: one group, and saying so is the whole story.
+  if (least.length === 0) {
+    return {
+      headline: most.length > 1 ? 'All square' : 'Most sent setter',
+      note: `${setters.length} setters tagged across ${taggedSends} of your sends, all on ${most[0].sends}.`,
     };
   }
   return {
@@ -255,8 +292,10 @@ export type Wrapped = {
   leastGym: GymStat | null;
 
   setters: SetterStat[];
-  setMost: SetterStat | null;
-  setLeast: SetterStat | null;
+  /** Everyone level at the top. Never empty when `setters` is not. */
+  setMost: SetterStat[];
+  /** Everyone level at the bottom, or empty when every setter is level. */
+  setLeast: SetterStat[];
   taggedSends: number;
 
   grades: GradeBar[];
@@ -311,6 +350,7 @@ function build(
   ]).filter(d => d.sends > 0);
 
   const setters = buildSetters(sent);
+  const ends = tiedEnds(setters);
   const taggedSends = setters.reduce((a, s) => a + s.sends, 0);
   const { headline, note } = setterCopy(setters, taggedSends);
   const { grades, systemLabel } = buildGrades(sent);
@@ -352,8 +392,8 @@ function build(
     leastGym: gyms.length > 1 ? gyms[gyms.length - 1] : null,
 
     setters,
-    setMost: setters[0] ?? null,
-    setLeast: setters.length > 1 ? setters[setters.length - 1] : null,
+    setMost: ends.most,
+    setLeast: ends.least,
     taggedSends,
 
     grades,
@@ -468,7 +508,12 @@ export function shareText(w: Wrapped): string {
   if (w.hardBoulder) lines.push(`Hardest boulder: ${w.hardBoulder}`);
   if (w.hardRoute) lines.push(`Hardest route: ${w.hardRoute}`);
   if (w.topGym) lines.push(`Home wall: ${w.topGym.name} (${w.topGym.visits} visits)`);
-  if (w.setMost) lines.push(`Most sent setter: ${w.setMost.name} (${w.setMost.sends})`);
+  if (w.setMost.length > 0) {
+    lines.push(`Most sent setter${w.setMost.length > 1 ? 's' : ''}: ${nameList(w.setMost)} (${w.setMost[0].sends})`);
+  }
+  if (w.setLeast.length > 0) {
+    lines.push(`Least sent setter${w.setLeast.length > 1 ? 's' : ''}: ${nameList(w.setLeast)} (${w.setLeast[0].sends})`);
+  }
   if (w.bestMonth) lines.push(`Biggest month: ${w.bestMonth.short} (${w.bestMonth.sends} sends)`);
   return lines.join('\n');
 }
