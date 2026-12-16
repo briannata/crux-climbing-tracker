@@ -12,8 +12,10 @@ import {
 } from './settings.ts';
 import {
   audienceOf, withAudience, profileUrl, isBare, SECTIONS,
-  type PublicProfile,
+  nextVisibility, cleanVisibility, VISIBILITY_ICON, AUDIENCES,
+  type PublicProfile, type Visibility,
 } from './public-profile.ts';
+import { tallyRows } from './use-session.ts';
 import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
   modifiersFor, formatGrade, parseGrade,
@@ -432,6 +434,40 @@ check('a link is enough not to be bare', !isBare(bare({ instagram: 'x' })));
 // that announces itself tells a stranger there is something to look for.
 check('a hidden section looks exactly like an empty one',
   isBare(bare({ bio: null })) === isBare(bare()));
+
+// ─── Climb visibility ──────────────────────────────────────────────────────
+// The profile's "Climbing" section gates a block that can only ever hold
+// public climbs, so these two settings have to agree about the same three
+// words.
+console.log('\n— climb visibility —');
+
+check('the words match the profile audiences',
+  AUDIENCES.every(a => cleanVisibility(a) === a), AUDIENCES.join(','));
+check('an unknown value is read as friends, not public', cleanVisibility('everyone') === 'friends');
+check('a missing value is read as friends', cleanVisibility(undefined) === 'friends');
+check('null is read as friends', cleanVisibility(null) === 'friends');
+// Friends behaves as private today, so the unsafe direction is only ever
+// 'public' — nothing may land there by accident.
+check('nothing unknown ever becomes public', cleanVisibility('public!') !== 'public');
+
+check('cycling goes private to friends', nextVisibility('private') === 'friends');
+check('cycling goes friends to public', nextVisibility('friends') === 'public');
+check('cycling wraps public back to private', nextVisibility('public') === 'private');
+let seen = new Set<Visibility>();
+let at: Visibility = 'friends';
+for (let i = 0; i < 3; i++) { seen.add(at); at = nextVisibility(at); }
+check('three taps reach all three states', seen.size === 3);
+check('three taps return to where they started', at === 'friends');
+check('every state has an icon', AUDIENCES.every(a => !!VISIBILITY_ICON[a]));
+
+// A tallied climb and a fully logged one must answer "who sees this" the
+// same way, or the pyramid quietly publishes what the log form would not.
+const tally = { counts: { 'boulder|V4|': 3 }, mode: 'boulder', startedAt: null, venueId: null, venueName: null };
+const made = tallyRows(tally as never, 'user-1', null, 'public');
+check('a tallied climb carries the visibility it was given', made[0]?.visibility === 'public', String(made[0]?.visibility));
+const fallback = tallyRows(tally as never, 'user-1', null);
+check('a tallied climb defaults to the database default, not public',
+  fallback[0]?.visibility === 'friends', String(fallback[0]?.visibility));
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

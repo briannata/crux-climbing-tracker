@@ -20,7 +20,10 @@ import {
   type Settings, type SettingsRow,
 } from './settings.ts';
 import type { ColorScheme } from './theme.ts';
-import { withAudience, type Audience, type Section } from './public-profile.ts';
+import {
+  withAudience, cleanVisibility,
+  type Audience, type Section, type Visibility,
+} from './public-profile.ts';
 
 const CACHE_KEY = 'crux.settings.v1';
 
@@ -35,17 +38,19 @@ const CACHE_KEY = 'crux.settings.v1';
 export function usePrivacy() {
   const { api, user } = useAuth();
   const [privacy, setPrivacy] = useState<unknown>({});
+  const [defaultVisibility, setDefaultVisibility] = useState<Visibility>('friends');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!user) { setLoading(false); return; }
     try {
-      const row = await api.selectOne<{ privacy: unknown }>('user_settings', {
-        select: 'privacy',
+      const row = await api.selectOne<{ privacy: unknown; default_visibility: unknown }>('user_settings', {
+        select: 'privacy,default_visibility',
         where: { user_id: `eq.${user.id}` },
       });
       setPrivacy(row?.privacy ?? {});
+      setDefaultVisibility(cleanVisibility(row?.default_visibility));
     } catch {
       // Unknown is shown as the default, which is what the database would
       // also conclude from a missing row.
@@ -72,7 +77,26 @@ export function usePrivacy() {
     }
   }, [api, user, privacy, load]);
 
-  return { privacy, choose, loading, error };
+  /**
+   * What new climbs will be. Never applied retroactively: deciding to go
+   * public today should not publish everything you logged before.
+   */
+  const chooseDefaultVisibility = useCallback(async (next: Visibility) => {
+    if (!user) return;
+    const previous = defaultVisibility;
+    setDefaultVisibility(next);
+    setError(null);
+    try {
+      await api.upsert('user_settings', {
+        user_id: user.id, default_visibility: next, updated_at: new Date().toISOString(),
+      }, 'user_id');
+    } catch (err) {
+      setDefaultVisibility(previous);
+      setError(err instanceof Error ? err.message : 'Could not save that.');
+    }
+  }, [api, user, defaultVisibility]);
+
+  return { privacy, choose, defaultVisibility, chooseDefaultVisibility, loading, error };
 }
 
 async function readCache(): Promise<Settings | null> {

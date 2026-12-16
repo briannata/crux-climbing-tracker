@@ -25,6 +25,7 @@ import {
   type Discipline,
 } from '../src/grades.ts';
 import { VenuePicker } from '../src/venue-picker.tsx';
+import { usePrivacy } from '../src/use-settings.ts';
 
 const MONO = 'monospace';
 
@@ -40,6 +41,7 @@ export default function SessionScreen() {
   // to change the gym of one already running.
   const [startingHere, setStartingHere] = useState(false);
   const { user, api } = useAuth();
+  const privacy = usePrivacy();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [picker, setPicker] = useState<'boulder' | 'rope' | null>(null);
@@ -114,7 +116,7 @@ export default function SessionScreen() {
         });
         sessionId = row.id;
       }
-      const rows = tallyRows(session, user.id, sessionId);
+      const rows = tallyRows(session, user.id, sessionId, privacy.defaultVisibility);
       if (rows.length) await api.insert('climbs', rows);
       leave();
     } catch (err) {

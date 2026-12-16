@@ -20,7 +20,7 @@ import type { ClimbRow, SessionRow } from './stats.ts';
 const CAP = 2000;
 
 const FIELDS =
-  'id,discipline,grade_base,grade_mod,sent,count,detailed,route_name,attempts,climbed_on,starred';
+  'id,discipline,grade_base,grade_mod,sent,count,detailed,route_name,attempts,climbed_on,starred,visibility';
 
 export function useClimbs() {
   const { user, api } = useAuth();

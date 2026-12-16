@@ -20,6 +20,11 @@ import { useClimbs } from '@/src/use-climbs';
 import { formatGrade } from '@/src/grades';
 import { byDay, withinLens, prettyDay, type ClimbRow, type Lens } from '@/src/stats';
 import { useAllMedia, useOrphanSweep } from '@/src/use-media';
+import { useAuth } from '@/src/auth-context';
+import {
+  nextVisibility, cleanVisibility, VISIBILITY_ICON, AUDIENCE_LABEL,
+  type Visibility,
+} from '@/src/public-profile';
 import type { MediaRow } from '@/src/media';
 
 const MONO = 'monospace';
@@ -33,6 +38,27 @@ export default function HistoryScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const { rows, error, refreshing, capped, reload } = useClimbs();
+  const { api } = useAuth();
+
+  // Kept here rather than in the row so a change survives the list
+  // re-rendering, and so one tap does not wait on a round trip before it
+  // shows. The database is still the truth; this is the optimism on top.
+  const [overrides, setOverrides] = useState<Record<string, Visibility>>({});
+
+  const changeVisibility = async (id: string, next: Visibility) => {
+    setOverrides(o => ({ ...o, [id]: next }));
+    try {
+      const changed = await api.update('climbs', { id: `eq.${id}` }, { visibility: next });
+      // RLS turns a forbidden update into a no-op rather than an error, so
+      // an empty result means it did not happen.
+      if (!Array.isArray(changed) || changed.length === 0) throw new Error('not updated');
+    } catch {
+      setOverrides(o => {
+        const { [id]: _dropped, ...rest } = o;
+        return rest;
+      });
+    }
+  };
   const media = useAllMedia();
 
   // Files the database no longer claims: a crash between copying a file and
@@ -126,6 +152,8 @@ export default function HistoryScreen() {
               climb={item}
               media={media.byClimb.get(item.id) ?? []}
               uriFor={media.uriFor}
+              visibility={overrides[item.id] ?? cleanVisibility(item.visibility)}
+              onCycleVisibility={next => void changeVisibility(item.id, next)}
             />
           )}
         />
@@ -134,11 +162,13 @@ export default function HistoryScreen() {
   );
 }
 
-function Row({ theme, climb, media, uriFor }: {
+function Row({ theme, climb, media, uriFor, visibility, onCycleVisibility }: {
   theme: ReturnType<typeof useTheme>['theme'];
   climb: ClimbRow;
   media: MediaRow[];
   uriFor: (name: string) => string;
+  visibility: Visibility;
+  onCycleVisibility: (next: Visibility) => void;
 }) {
   const s = StyleSheet.create(styles(theme));
   const n = climb.count > 0 ? climb.count : 1;
@@ -184,6 +214,21 @@ function Row({ theme, climb, media, uriFor }: {
           </View>
         )}
       </View>
+      {/* One tap cycles. Three states and the current one always on screen
+          beats a menu that covers the list you are deciding about. */}
+      <Pressable
+        onPress={() => onCycleVisibility(nextVisibility(visibility))}
+        accessibilityRole="button"
+        accessibilityLabel={`Visible to ${AUDIENCE_LABEL[visibility]}. Change to ${AUDIENCE_LABEL[nextVisibility(visibility)]}.`}
+        hitSlop={8}
+        style={s.visBtn}
+      >
+        <Ionicons
+          name={VISIBILITY_ICON[visibility] as never}
+          size={14}
+          color={visibility === 'public' ? theme.accent : theme.muted}
+        />
+      </Pressable>
     </View>
   );
 }
@@ -206,6 +251,8 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   dayMeta: { fontFamily: MONO, fontSize: 10, letterSpacing: 0.8, color: t.muted, marginTop: 2 } as TextStyle,
 
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 7 } as ViewStyle,
+
+  visBtn: { paddingTop: 3, paddingLeft: 2 } as ViewStyle,
 
   shots: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 } as ViewStyle,
   shot: { width: 46, height: 46, borderRadius: 7, overflow: 'hidden', backgroundColor: t.surface } as ViewStyle,

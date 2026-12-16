@@ -34,6 +34,8 @@ import { isoDay } from '../src/stats.ts';
 import { useSession } from '../src/use-session.ts';
 import { VenuePicker } from '../src/venue-picker.tsx';
 import { useMediaDraft } from '../src/use-media.ts';
+import { usePrivacy } from '../src/use-settings.ts';
+import { AUDIENCES, AUDIENCE_LABEL, type Visibility } from '../src/public-profile.ts';
 
 const MONO = 'monospace';
 
@@ -110,6 +112,11 @@ export default function LogClimbScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const media = useMediaDraft();
+  const privacy = usePrivacy();
+  // null until the climber touches it, so the saved default can arrive late
+  // without overwriting a choice they already made on this form.
+  const [visibility, setVisibility] = useState<Visibility | null>(null);
+  const showsTo = visibility ?? privacy.defaultVisibility;
 
   const toInt = (v: string) => {
     const n = parseInt(v, 10);
@@ -254,6 +261,7 @@ export default function LogClimbScreen() {
         attempts: toInt(attempts),
         session_count: toInt(sessionCount),
         climbed_on: isoDay(),
+        visibility: showsTo,
         notes: notes.trim() || null,
       });
 
@@ -641,6 +649,27 @@ export default function LogClimbScreen() {
               </Section>
             </View>
           </View>
+
+          <Section theme={theme} label="Who sees this">
+            <View style={s.segmented}>
+              {AUDIENCES.map(option => {
+                const on = showsTo === option;
+                return (
+                  <Pressable
+                    key={option}
+                    onPress={() => setVisibility(option)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    style={[s.segment, on && { backgroundColor: theme.accent }]}
+                  >
+                    <Text style={[s.segmentLabel, { color: on ? theme.onAccent : theme.body }]}>
+                      {AUDIENCE_LABEL[option]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Section>
 
           <Section theme={theme} label="Photos and video">
             <View style={s.mediaRow}>

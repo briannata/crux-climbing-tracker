@@ -30,6 +30,32 @@ export type Section = 'photo' | 'bio' | 'body' | 'links' | 'stats';
 
 export type Audience = 'public' | 'friends' | 'private';
 
+/**
+ * The same three words the `visibility` enum uses, so a climb's setting and
+ * a profile section's setting are one vocabulary rather than two that look
+ * alike.
+ */
+export type Visibility = Audience;
+
+export const VISIBILITY_ICON: Record<Visibility, string> = {
+  public: 'earth-outline',
+  friends: 'people-outline',
+  private: 'lock-closed-outline',
+};
+
+/**
+ * Tapping cycles rather than opening a menu: three states, one tap each,
+ * and the current one is always on screen. A menu would be a tap to open, a
+ * tap to choose and a sheet covering the list you are deciding about.
+ */
+export function nextVisibility(current: Visibility): Visibility {
+  return current === 'private' ? 'friends' : current === 'friends' ? 'public' : 'private';
+}
+
+export function cleanVisibility(value: unknown): Visibility {
+  return value === 'public' || value === 'friends' || value === 'private' ? value : 'friends';
+}
+
 export const SECTIONS: { key: Section; label: string; detail: string }[] = [
   { key: 'photo', label: 'Photo', detail: 'Your profile picture' },
   { key: 'bio', label: 'Bio', detail: 'Your bio and pronouns' },

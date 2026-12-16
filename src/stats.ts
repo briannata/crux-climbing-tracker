@@ -29,6 +29,8 @@ export type ClimbRow = {
   attempts: number | null;
   climbed_on: string;
   starred: boolean;
+  /** Who can see this climb. Absent on rows fetched before 007. */
+  visibility?: 'public' | 'friends' | 'private';
 };
 
 /**

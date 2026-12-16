@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { type Discipline, formatGrade } from './grades.ts';
 import { isoDay } from './stats.ts';
+import type { Visibility } from './public-profile.ts';
 
 export type Mode = 'boulder' | 'rope' | 'both';
 
@@ -182,7 +183,12 @@ export function useSession() {
  * detailed=false tally shape, so the pyramid and the year total are read from
  * the same rows and cannot disagree.
  */
-export function tallyRows(session: SessionState, userId: string, sessionId: string | null) {
+export function tallyRows(
+  session: SessionState,
+  userId: string,
+  sessionId: string | null,
+  visibility: Visibility = 'friends',
+) {
   return Object.entries(session.counts)
     .filter(([, count]) => count > 0)
     .map(([key, count]) => {
@@ -200,6 +206,11 @@ export function tallyRows(session: SessionState, userId: string, sessionId: stri
         // current_date, which is UTC, so an evening session west of
         // Greenwich was being filed under tomorrow.
         climbed_on: isoDay(),
+        // Passed in rather than left to the column default, so a tallied
+        // climb and a fully logged one answer "who sees this" the same way.
+        // The fallback matches the database default, which keeps a caller
+        // that has not loaded the setting yet on the private side.
+        visibility,
       };
     });
 }

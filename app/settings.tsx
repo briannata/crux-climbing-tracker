@@ -126,9 +126,38 @@ export default function SettingsScreen() {
               </View>
             );
           })}
+          <View style={s.privacyRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.privacyName}>New climbs</Text>
+              <Text style={s.privacyDetail}>What each climb starts as</Text>
+            </View>
+            <View style={s.audience}>
+              {AUDIENCES.map(option => {
+                const on = privacy.defaultVisibility === option;
+                return (
+                  <Pressable
+                    key={option}
+                    onPress={() => void privacy.chooseDefaultVisibility(option)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`New climbs: ${AUDIENCE_LABEL[option]}`}
+                    style={[s.audienceOption, on && { backgroundColor: theme.accent }]}
+                  >
+                    <Text style={[s.audienceLabel, { color: on ? theme.onAccent : theme.muted }]}>
+                      {AUDIENCE_LABEL[option]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           {/* Friends are stored and honoured as private until the follows
-              table exists, which is the safe direction to be wrong in. */}
-          <Text style={s.hint}>Friends shows nothing to anyone but you for now.</Text>
+              table exists, which is the safe direction to be wrong in.
+              Changing "New climbs" never touches a climb already logged. */}
+          <Text style={s.hint}>
+            Friends shows nothing to anyone but you for now. Changing what new climbs start as leaves the ones you have already logged alone.
+          </Text>
           {privacy.error ? <Text style={s.problem}>{privacy.error}</Text> : null}
         </View>
 

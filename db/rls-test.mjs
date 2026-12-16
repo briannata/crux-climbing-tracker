@@ -233,11 +233,30 @@ try {
   check('the handle survives hiding everything else',
     hidden.json?.[0]?.username === A.username);
 
-  const gClimbs = await guest('GET', `/climbs?select=id,visibility&user_id=eq.${A.id}`);
+  const gClimbs = await guest('GET', `/climbs?select=id,grade_base,visibility&user_id=eq.${A.id}`);
   check('a guest sees no private climbs',
     gClimbs.status === 200 && Array.isArray(gClimbs.json)
       && gClimbs.json.every(r => r.visibility === 'public'),
     `status ${gClimbs.status} ${JSON.stringify(gClimbs.json)}`);
+  // Said separately, because "every row is public" is also true of no rows
+  // at all — which would pass while the feature was entirely broken.
+  check('a guest does see the public one',
+    Array.isArray(gClimbs.json) && gClimbs.json.some(r => r.grade_base === 'V3'),
+    JSON.stringify(gClimbs.json));
+
+  // Turning the Climbing section off hides the summary; the climbs keep
+  // their own policy, which is why both halves are checked.
+  await a('POST', '/user_settings?on_conflict=user_id',
+    { user_id: A.id, privacy: { stats: 'private' } },
+    'return=representation,resolution=merge-duplicates');
+  const offView = await guest('GET', `/public_profiles?select=shows_stats&username=eq.${A.username}`);
+  check('the climbing section can be switched off', offView.json?.[0]?.shows_stats === false,
+    JSON.stringify(offView.json?.[0]));
+
+  const defaults = await a('GET', `/user_settings?select=default_visibility&user_id=eq.${A.id}`);
+  check('a new account keeps new climbs off the public page by default',
+    defaults.json?.[0]?.default_visibility === 'friends',
+    JSON.stringify(defaults.json?.[0]));
 } finally {
   // Always tidy up, even on failure: deleting the auth user cascades through
   // profiles, climbs, media and settings.
