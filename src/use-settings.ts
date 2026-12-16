@@ -20,8 +20,60 @@ import {
   type Settings, type SettingsRow,
 } from './settings.ts';
 import type { ColorScheme } from './theme.ts';
+import { withAudience, type Audience, type Section } from './public-profile.ts';
 
 const CACHE_KEY = 'crux.settings.v1';
+
+/**
+ * Who sees each section of your profile.
+ *
+ * Not cached and not part of the theme: this is not what the app is painted
+ * with, it is what leaves the database. The settings screen reads it fresh
+ * so it can never show a stale answer about what strangers can see, and the
+ * only thing that actually enforces it is the public_profiles view.
+ */
+export function usePrivacy() {
+  const { api, user } = useAuth();
+  const [privacy, setPrivacy] = useState<unknown>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!user) { setLoading(false); return; }
+    try {
+      const row = await api.selectOne<{ privacy: unknown }>('user_settings', {
+        select: 'privacy',
+        where: { user_id: `eq.${user.id}` },
+      });
+      setPrivacy(row?.privacy ?? {});
+    } catch {
+      // Unknown is shown as the default, which is what the database would
+      // also conclude from a missing row.
+      setPrivacy({});
+    } finally {
+      setLoading(false);
+    }
+  }, [api, user]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const choose = useCallback(async (section: Section, audience: Audience) => {
+    if (!user) return;
+    const next = withAudience(privacy, section, audience);
+    setPrivacy(next);
+    setError(null);
+    try {
+      await api.upsert('user_settings', {
+        user_id: user.id, privacy: next, updated_at: new Date().toISOString(),
+      }, 'user_id');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save that.');
+      void load(); // put the screen back to what the database actually says
+    }
+  }, [api, user, privacy, load]);
+
+  return { privacy, choose, loading, error };
+}
 
 async function readCache(): Promise<Settings | null> {
   try {

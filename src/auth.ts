@@ -80,6 +80,9 @@ export function createAuth(config: AuthConfig) {
   let jwt: string | null = null;
   let jwtExpiry = 0;
   let inFlight: Promise<string | null> | null = null;
+  let guestJwt: string | null = null;
+  let guestExpiry = 0;
+  let guestInFlight: Promise<string | null> | null = null;
 
   const setHint = async (value: boolean) => {
     jwt = null;
@@ -184,6 +187,40 @@ export function createAuth(config: AuthConfig) {
       })();
 
       return inFlight;
+    },
+
+    /**
+     * A token for reading public data, with no account behind it.
+     *
+     * The Data API refuses a request with no Authorization header at all,
+     * so "signed out" still means holding a JWT — just one that carries
+     * `role: anonymous` and no subject. That role is granted the public
+     * profile view and nothing else, so this is a key to the front window,
+     * not the front door.
+     *
+     * Cached like the real token, and deliberately separate from it: a
+     * guest token must never be mistaken for a session, or signing out
+     * would look like staying signed in.
+     */
+    async getGuestToken(): Promise<string | null> {
+      if (guestJwt && Date.now() < guestExpiry - EXPIRY_SKEW_MS) return guestJwt;
+      if (guestInFlight) return guestInFlight;
+
+      guestInFlight = (async () => {
+        try {
+          const body = await call('/token/anonymous');
+          if (!body?.token) return null;
+          guestJwt = body.token;
+          guestExpiry = readExpiry(body.token) ?? Date.now() + 5 * 60_000;
+          return guestJwt;
+        } catch {
+          return null;
+        } finally {
+          guestInFlight = null;
+        }
+      })();
+
+      return guestInFlight;
     },
 
     /** A fast hint for startup only. Never trust it for access decisions. */

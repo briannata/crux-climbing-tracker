@@ -11,6 +11,10 @@ import {
   cleanPalette, cleanScheme, settingsFrom, samePalette, isDefaultPalette,
 } from './settings.ts';
 import {
+  audienceOf, withAudience, profileUrl, isBare, SECTIONS,
+  type PublicProfile,
+} from './public-profile.ts';
+import {
   gradeOrder, hardestGrade, visibleScale, hiddenScale, rangeIncluding,
   modifiersFor, formatGrade, parseGrade,
 } from './grades.ts';
@@ -385,6 +389,49 @@ for (const stops of PRESETS) {
       contrast(th.onAccent, th.accent) >= 4.5, contrast(th.onAccent, th.accent).toFixed(1));
   }
 }
+
+// ─── The public profile ────────────────────────────────────────────────────
+// audienceOf has to agree with profile_section_is_public in
+// db/006_public_profile.sql. If they drift, the settings screen tells the
+// climber one thing and the database does another — and the database wins,
+// so the screen is the one that lies.
+console.log('\n— public profile —');
+
+check('unset is public, matching the SQL default', audienceOf({}, 'bio') === 'public');
+check('no settings at all is public', audienceOf(null, 'bio') === 'public');
+check('a non-object is public', audienceOf('private', 'bio') === 'public');
+check('private is read as private', audienceOf({ bio: 'private' }, 'bio') === 'private');
+check('friends is read as friends', audienceOf({ bio: 'friends' }, 'bio') === 'friends');
+// Anything unrecognised must not be read as a stricter-than-public value by
+// one side and public by the other; both sides treat it as public.
+check('an unknown value falls back to public', audienceOf({ bio: 'nobody' }, 'bio') === 'public');
+check('sections do not bleed into each other', audienceOf({ bio: 'private' }, 'links') === 'public');
+
+const set = withAudience({ bio: 'private' }, 'links', 'friends');
+check('setting one section keeps the others', set.bio === 'private');
+check('setting one section applies it', set.links === 'friends');
+check('every section is written out, so none is left implicit',
+  SECTIONS.every(s2 => s2.key in set), Object.keys(set).join(','));
+
+check('a profile link is built from the handle',
+  profileUrl('https://crux.example', 'brianna') === 'https://crux.example/u/brianna');
+check('a trailing slash does not double up',
+  profileUrl('https://crux.example/', 'brianna') === 'https://crux.example/u/brianna');
+
+const bare = (over: Partial<PublicProfile> = {}): PublicProfile => ({
+  user_id: 'u', username: 'someone', display_name: null, avatar_url: null,
+  bio: null, pronouns: null, height_cm: null, wingspan_cm: null,
+  instagram: null, kilter: null, tension: null, shows_stats: true,
+  created_at: '2026-01-01', ...over,
+});
+check('a profile with only a handle is bare', isBare(bare()));
+check('a bio is enough not to be bare', !isBare(bare({ bio: 'hi' })));
+check('a height is enough not to be bare', !isBare(bare({ height_cm: 165 })));
+check('a link is enough not to be bare', !isBare(bare({ instagram: 'x' })));
+// Hidden and absent are deliberately indistinguishable: a hidden section
+// that announces itself tells a stranger there is something to look for.
+check('a hidden section looks exactly like an empty one',
+  isBare(bare({ bio: null })) === isBare(bare()));
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

@@ -159,7 +159,57 @@ try {
     `status ${peek.status}`);
 
   const anon = await fetch(`${DATA}/climbs?select=id`);
-  check('anonymous is refused', anon.status >= 400, `status ${anon.status}`);
+  check('a request with no token at all is refused', anon.status >= 400, `status ${anon.status}`);
+
+  // ─── The public profile boundary (006) ───────────────────────────────────
+  // A guest holds a real JWT with role "anonymous" and no subject. It is the
+  // only identity a stranger with a profile link ever has, so what it can
+  // reach is the whole public surface of this app.
+  const { token: guestJwt } = await (await fetch(`${AUTH}/token/anonymous`, {
+    headers: { origin: ORIGIN },
+  })).json();
+  const guest = api(guestJwt);
+
+  const gTable = await guest('GET', `/profiles?select=bio&username=eq.${A.username}`);
+  check('a guest cannot read the profiles table',
+    gTable.status >= 400 || (Array.isArray(gTable.json) && gTable.json.length === 0),
+    `status ${gTable.status}`);
+
+  const bTable = await b('GET', `/profiles?select=bio&username=eq.${A.username}`);
+  check('one member cannot read another member\u2019s profile row',
+    bTable.status === 200 && Array.isArray(bTable.json) && bTable.json.length === 0,
+    `status ${bTable.status}`);
+
+  const gView = await guest('GET', `/public_profiles?select=username,bio,shows_stats&username=eq.${A.username}`);
+  check('a guest can read the public view',
+    gView.status === 200 && Array.isArray(gView.json) && gView.json.length === 1,
+    `status ${gView.status}`);
+
+  const gWrite = await guest('POST', '/public_profiles', { username: 'guest_wrote' }, 'return=representation');
+  check('a guest cannot write through the view', gWrite.status >= 400, `status ${gWrite.status}`);
+
+  const gSettings = await guest('GET', '/user_settings?select=privacy&limit=1');
+  check('a guest cannot read anyone\u2019s settings',
+    gSettings.status >= 400 || (Array.isArray(gSettings.json) && gSettings.json.length === 0),
+    `status ${gSettings.status}`);
+
+  // Hiding a section has to remove the value, not just stop the app drawing
+  // it: the whole point of the view is that the field never leaves Postgres.
+  await a('POST', '/user_settings?on_conflict=user_id',
+    { user_id: A.id, privacy: { bio: 'private' } },
+    'return=representation,resolution=merge-duplicates');
+  await a('PATCH', `/profiles?user_id=eq.${A.id}`, { bio: 'visible to nobody' }, 'return=representation');
+  const hidden = await guest('GET', `/public_profiles?select=username,bio&username=eq.${A.username}`);
+  check('a hidden bio is null in the response, not merely unrendered',
+    hidden.json?.[0]?.bio === null, JSON.stringify(hidden.json?.[0]));
+  check('the handle survives hiding everything else',
+    hidden.json?.[0]?.username === A.username);
+
+  const gClimbs = await guest('GET', `/climbs?select=id,visibility&user_id=eq.${A.id}`);
+  check('a guest sees no private climbs',
+    gClimbs.status === 200 && Array.isArray(gClimbs.json)
+      && gClimbs.json.every(r => r.visibility === 'public'),
+    `status ${gClimbs.status} ${JSON.stringify(gClimbs.json)}`);
 } finally {
   // Always tidy up, even on failure: deleting the auth user cascades through
   // profiles, climbs, media and settings.

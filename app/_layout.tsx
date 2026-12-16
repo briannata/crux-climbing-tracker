@@ -14,7 +14,7 @@ export const unstable_settings = {
 };
 
 /** Reachable without being signed in. */
-const PUBLIC = new Set(['sign-in']);
+const PUBLIC = new Set(['sign-in', 'u']);
 /** Steps on the way in. Once a climber is set up these are dead ends, so
  *  being 'ready' on one has to send them onward - otherwise claiming a
  *  username leaves you stranded on the screen you just finished. */
@@ -53,6 +53,7 @@ function Gate() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="history" />
       <Stack.Screen name="settings" />
+      <Stack.Screen name="u/[username]" />
       <Stack.Screen name="session" />
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="claim-username" />

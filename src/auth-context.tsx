@@ -33,6 +33,8 @@ type AuthContextValue = {
   user: AuthUser | null;
   profile: Profile | null;
   api: Api;
+  /** Reads public data as a stranger would. See `publicApi` below. */
+  publicApi: Api;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, name: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -76,6 +78,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const api = useMemo(() => createApi({
     baseUrl: process.env.EXPO_PUBLIC_NEON_DATA_API_URL ?? '',
     getToken: () => auth.getToken(),
+  }), [auth]);
+
+  // Always the guest token, even when signed in. A public profile should
+  // show what a stranger sees, so looking at your own is a true preview
+  // rather than a view through your own permissions.
+  const publicApi = useMemo(() => createApi({
+    baseUrl: process.env.EXPO_PUBLIC_NEON_DATA_API_URL ?? '',
+    getToken: () => auth.getGuestToken(),
   }), [auth]);
 
   // Guards against a slow request from a previous identity landing after a
@@ -173,7 +183,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const usernameTaken = useCallback(async (username: string) => {
     const value = username.trim().toLowerCase();
     if (!value) return false;
-    const row = await api.selectOne<{ user_id: string }>('profiles', {
+    // public_profiles, not profiles. Since 006 the base table returns only
+    // your own row, so asking it whether a name is taken would answer "no"
+    // for every name but your own — and the claim would then fail on the
+    // unique index with a far worse message. The view lists every username
+    // and is readable without an account, which is also what claiming one
+    // during sign-up needs.
+    const row = await api.selectOne<{ user_id: string }>('public_profiles', {
       select: 'user_id',
       where: { username: `eq.${value}` },
     });
@@ -212,9 +228,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [api, auth, user, profile]);
 
   const value = useMemo<AuthContextValue>(() => ({
-    status, user, profile, api, signIn, signUp, signOut, claimUsername,
+    status, user, profile, api, publicApi, signIn, signUp, signOut, claimUsername,
     changeUsername, usernameTaken, refresh: load,
-  }), [status, user, profile, api, signIn, signUp, signOut, claimUsername,
+  }), [status, user, profile, api, publicApi, signIn, signUp, signOut, claimUsername,
       changeUsername, usernameTaken, load]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

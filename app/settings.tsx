@@ -21,7 +21,8 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '../src/theme-context.tsx';
-import { useSettings } from '../src/use-settings.ts';
+import { useSettings, usePrivacy } from '../src/use-settings.ts';
+import { SECTIONS, AUDIENCES, AUDIENCE_LABEL, audienceOf } from '../src/public-profile.ts';
 import { isDefaultPalette, samePalette, SCHEMES, SCHEME_LABEL } from '../src/settings.ts';
 import { parseCoolorsUrl, DEFAULT_PALETTE } from '../src/theme.ts';
 
@@ -31,6 +32,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { theme, scheme } = useTheme();
   const { palette, preference, choosePalette, chooseScheme, saving, error } = useSettings();
+  const privacy = usePrivacy();
   const [url, setUrl] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -87,6 +89,47 @@ export default function SettingsScreen() {
           {preference === 'system' ? (
             <Text style={s.hint}>Following your phone, which is {scheme} right now.</Text>
           ) : null}
+        </View>
+
+        <View>
+          <Text style={s.label}>Who sees your profile</Text>
+          {/* Enforced in the database, not here. public_profiles nulls each
+              section before it leaves Postgres, so these controls change
+              what exists in the response rather than what the app draws. */}
+          {SECTIONS.map(section => {
+            const current = audienceOf(privacy.privacy, section.key);
+            return (
+              <View key={section.key} style={s.privacyRow}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.privacyName}>{section.label}</Text>
+                  <Text style={s.privacyDetail}>{section.detail}</Text>
+                </View>
+                <View style={s.audience}>
+                  {AUDIENCES.map(option => {
+                    const on = current === option;
+                    return (
+                      <Pressable
+                        key={option}
+                        onPress={() => void privacy.choose(section.key, option)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`${section.label}: ${AUDIENCE_LABEL[option]}`}
+                        style={[s.audienceOption, on && { backgroundColor: theme.accent }]}
+                      >
+                        <Text style={[s.audienceLabel, { color: on ? theme.onAccent : theme.muted }]}>
+                          {AUDIENCE_LABEL[option]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
+          {/* Friends are stored and honoured as private until the follows
+              table exists, which is the safe direction to be wrong in. */}
+          <Text style={s.hint}>Friends shows nothing to anyone but you for now.</Text>
+          {privacy.error ? <Text style={s.problem}>{privacy.error}</Text> : null}
         </View>
 
         <View>
@@ -218,6 +261,16 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
   apply: { paddingHorizontal: 18, borderRadius: 9, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' } as ViewStyle,
   applyLabel: { color: t.onAccent, fontSize: 13, fontWeight: '700' } as TextStyle,
   problem: { fontSize: 12, color: t.body, marginTop: 8, lineHeight: 17 } as TextStyle,
+
+  privacyRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    borderTopWidth: 1, borderTopColor: t.line, paddingVertical: 11,
+  } as ViewStyle,
+  privacyName: { color: t.text, fontSize: 13, fontWeight: '600' } as TextStyle,
+  privacyDetail: { fontFamily: MONO, fontSize: 10, color: t.muted, marginTop: 2 } as TextStyle,
+  audience: { flexDirection: 'row', backgroundColor: t.surface, borderRadius: 8, padding: 2, gap: 2 } as ViewStyle,
+  audienceOption: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 } as ViewStyle,
+  audienceLabel: { fontFamily: MONO, fontSize: 9, letterSpacing: 0.4 } as TextStyle,
 
   presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 } as ViewStyle,
   preset: {

@@ -18,6 +18,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useTheme } from '@/src/theme-context';
+import { shareProfile, linkFor } from '@/src/share-profile';
 import { useAuth } from '@/src/auth-context';
 import { useClimbs } from '@/src/use-climbs';
 import { useProfile } from '@/src/use-profile';
@@ -89,6 +90,15 @@ export default function ProfileScreen() {
             <Ionicons name="create-outline" size={16} color={theme.accent} />
           </Pressable>
           <Pressable
+            onPress={() => { if (profile?.username) void shareProfile(profile.username); }}
+            disabled={!profile?.username}
+            accessibilityRole="button"
+            accessibilityLabel="Share your profile"
+            style={s.iconBtn}
+          >
+            <Ionicons name="share-outline" size={16} color={theme.accent} />
+          </Pressable>
+          <Pressable
             onPress={() => router.push('/settings')}
             accessibilityRole="button"
             accessibilityLabel="Settings"
@@ -97,6 +107,20 @@ export default function ProfileScreen() {
             <Ionicons name="options-outline" size={16} color={theme.accent} />
           </Pressable>
         </View>
+
+        {profile?.username ? (
+          <Pressable
+            onPress={() => router.push({ pathname: '/u/[username]', params: { username: profile.username } })}
+            accessibilityRole="button"
+            style={s.publicRow}
+          >
+            <Ionicons name="eye-outline" size={14} color={theme.muted} />
+            <Text style={s.publicRowText} numberOfLines={1}>
+              {linkFor(profile.username) ?? `@${profile.username}`}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.muted} />
+          </Pressable>
+        ) : null}
 
         {!!full?.bio && <Text style={s.bio}>{full.bio}</Text>}
 
@@ -199,6 +223,12 @@ const styles = (t: ReturnType<typeof useTheme>['theme']) => ({
     width: 34, height: 34, borderRadius: 10, borderWidth: 1, borderColor: t.line,
     backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center',
   } as ViewStyle,
+
+  publicRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+    backgroundColor: t.surface, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 9,
+  } as ViewStyle,
+  publicRowText: { flex: 1, minWidth: 0, fontFamily: MONO, fontSize: 11, color: t.muted } as TextStyle,
 
   bio: { color: t.body, fontSize: 13, lineHeight: 19 } as TextStyle,
 
